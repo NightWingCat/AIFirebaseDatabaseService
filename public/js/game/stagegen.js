@@ -112,6 +112,7 @@ export function generateStage(seed, s, D) {
     return true;
   };
   const bombOk = P.chapter >= 2 || s >= 4;
+  const starRows = [];
   // 코스마다 다른 꾸러미 — 어느 길로 쏠지 고르는 재미
   const kits = [
     [['grow', 0.4], ['boost', 0.74]],
@@ -138,22 +139,34 @@ export function generateStage(seed, s, D) {
       fr = Math.min(fr, 0.86);
       const p = atLen(fr * total);
       if (!put(type, p.x, p.y, 90)) continue;
-      if (type === 'magnet') {
-        // 자석 주변 코스 밖에 별 무리 — 먹으면 쏙쏙 빨려 온다
-        for (let k = 0; k < 6; k++) {
-          const q = atLen(Math.min(0.9, fr + rng.range(0.02, 0.14)) * total);
-          const a = rng.range(0, Math.PI * 2), d = rng.range(130, 250);
-          put('star', q.x + Math.cos(a) * d, q.y + Math.sin(a) * d, 55);
-        }
-      }
+      // 자석 뒤엔 코스 옆으로 나란한 별 줄 하나 — 자석으로 빨아들이는 맛
+      if (type === 'magnet') starRows.push({ atLen, total, c: Math.min(0.88, fr + 0.1) * total, off: (rng.chance(0.5) ? 1 : -1) * 150 });
     }
-    // 별 줄: 코스를 따라 고르게 4줄 × 5개 (별 사이 72px) — 줄 사이 간격도 일정하게
-    const runs = 4, step = 72, span = 4 * step;
-    for (let r = 0; r < runs; r++) {
-      const c = total * (0.16 + (0.74 * (r + 0.5)) / runs);
-      for (let k = 0; k < 5; k++) { const p = atLen(c - span / 2 + k * step); put('star', p.x, p.y, 55); }
-    }
+    // 별 줄: 코스를 따라 4줄 × 5개 — 줄 위치는 코스 길이를 4등분한 가운데
+    for (let r = 0; r < 4; r++) starRows.push({ atLen, total, c: total * (0.16 + (0.74 * (r + 0.5)) / 4), off: 0 });
   });
+  // 별은 파워업을 다 놓은 뒤에 — 줄 단위로 '5개가 전부 고른 간격으로 들어갈 때만' 놓는다
+  //  (겹치면 줄을 코스를 따라 조금씩 밀어 보고, 그래도 안 되면 줄째로 뺀다 → 들쭉날쭉한 빈칸이 없다)
+  const STAR_STEP = 80, STAR_GAP = 74;
+  const free = (x, y) => !items.some((q) => Math.hypot(q.x - x, q.y - y) < (q.type === 'star' ? STAR_GAP : 95))
+    && !wallContact(x, y, 34, world.walls, world.planet)
+    && Math.hypot(x - planet.x, y - planet.y) >= R + 70 && Math.hypot(x - home.cx, y - home.cy) >= home.r + 40;
+  for (const row of starRows) {
+    for (const sh of [0, 60, -60, 120, -120, 180, -180]) {
+      const pts = [];
+      for (let k = 0; k < 5; k++) {
+        const L = row.c + sh + (k - 2) * STAR_STEP;
+        if (L < row.total * 0.1 || L > row.total * 0.93) break;
+        const p = row.atLen(L);
+        if (row.off) { const q = row.atLen(L + 12), dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1; p.x += (-dy / l) * row.off; p.y += (dx / l) * row.off; }
+        if (!free(p.x, p.y) || pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < STAR_GAP)) break; // 쿠션에서 접히는 곳은 피한다
+        pts.push(p);
+      }
+      if (pts.length < 5) continue;
+      for (const p of pts) items.push({ type: 'star', x: Math.round(p.x), y: Math.round(p.y) });
+      break;
+    }
+  }
 
   // 아이템을 먹은 뒤에도(부스터로 꺾이고 · 커져도) 코스가 행성에 닿는지 확인 — 어긋나게 만드는 부스터/커지기는 코스 뒤쪽으로 옮기거나 뺀다
   for (let it = 0; it < 8; it++) {

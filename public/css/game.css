@@ -111,7 +111,7 @@ h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
   -webkit-mask: radial-gradient(circle, #000 0 18%, transparent 60%); mask: radial-gradient(circle, #000 0 18%, transparent 60%); animation: spin 8s linear infinite; }
 .card-get .card { position: relative; width: min(280px, 72vw); min-height: 0; opacity: 1; pointer-events: none; animation: cgPop .6s cubic-bezier(.2, 1.7, .4, 1) both; box-shadow: 0 0 0 5px #FFC928, 0 0 60px rgba(255, 210, 60, .7); }
 .card-get .cg-title { position: absolute; top: calc(50% - 250px); left: 0; right: 0; text-align: center; font-size: 42px; font-weight: 900; color: #FFE45C;
-  -webkit-text-stroke: 2px #A86F00; text-shadow: 0 5px 0 #7A4F00, 0 0 30px rgba(255, 220, 90, .9); animation: cgTitle .55s .15s cubic-bezier(.2, 1.8, .4, 1) both; }
+  -webkit-text-stroke: 8px #8A5A00; paint-order: stroke fill; letter-spacing: 1px; filter: drop-shadow(0 5px 0 #5E3D00) drop-shadow(0 0 18px rgba(255, 220, 90, .75)); animation: cgTitle .55s .15s cubic-bezier(.2, 1.8, .4, 1) both; }
 .card-get .spark { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; background: #FFE45C; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
   opacity: 0; animation: spark .9s var(--dl) ease-out forwards; }
 @keyframes cgIn { from { opacity: 0; } }
@@ -127,7 +127,7 @@ h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
 .cstar { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 120px; }
 .cstar .s { font-size: 60px; line-height: 1; color: rgba(120, 100, 90, .25); opacity: 0; transform: scale(3) rotate(-30deg); text-shadow: none; }
 .cstar.stamp .s { animation: stamp .38s cubic-bezier(.3, 1.6, .5, 1) forwards; }
-.cstar.on .s { color: #FFC928; -webkit-text-stroke: 3px #C88A00; text-shadow: 0 4px 0 #A86F00, 0 0 22px rgba(255, 210, 60, .8); }
+.cstar.on .s { color: #FFC928; -webkit-text-stroke: 6px #B07800; paint-order: stroke fill; filter: drop-shadow(0 4px 0 #8A5A00) drop-shadow(0 0 14px rgba(255, 210, 60, .75)); }
 .cstar:nth-child(2) .s { font-size: 72px; margin-top: -10px; }
 .cstar small { font-size: 12px; font-weight: 800; color: var(--ink-subtle); text-align: center; opacity: 0; transition: opacity .3s .2s; }
 .cstar.stamp small { opacity: 1; } .cstar.on small { color: var(--ink-muted); }

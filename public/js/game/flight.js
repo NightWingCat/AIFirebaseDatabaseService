@@ -113,7 +113,7 @@ export function simulate(world, vx, vy, o = {}) {
       b.x += b.vx / n; b.y += b.vy / n;
       if (its) {
         for (const q of its) {
-          if (picked.includes(q) || Math.hypot(q.x - b.x, q.y - b.y) >= r + ITEM_R[q.type] * 0.9) continue;
+          if (picked.includes(q) || Math.hypot(q.x - b.x, q.y - b.y) >= r + ITEM_R[q.type] * 1.4) continue;
           picked.push(q);
           if (q.type === 'grow') r = Math.min(r0 * 3, r * 1.3);
           else { boostKick(b, pl, walls, r); boostLeft = BOOST_STEPS; }

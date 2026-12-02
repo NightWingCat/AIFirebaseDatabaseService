@@ -251,21 +251,24 @@ export class Game {
     const now = performance.now();
     const dt = Math.min(100, now - this._last);
     this._last = now;
-    this._acc += this.paused ? 0 : dt * (this.time < this._slowUntil ? 0.3 : 1);
+    this._acc += this.paused ? 0 : dt; // 슬로모션은 틱을 줄이지 않고 틱마다 시간 배율(_ts)로 — 매 프레임 부드럽게 움직인다
     while (this._acc >= BASE_DT) { this._tick(); this._acc -= BASE_DT; }
     this._render();
     this._raf = requestAnimationFrame(() => this._loop());
   }
 
   _tick() {
-    this.time += BASE_DT;
-    this.stateTime += BASE_DT;
+    const ts = this._ts = this.time < this._slowUntil ? 0.3 : 1;
+    this.time += BASE_DT * ts;
+    this.stateTime += BASE_DT * ts;
     if (this._hitstop > 0) { this._hitstop--; this._updateCamera(); return; } // 쾅! 하는 순간 잠깐 멈춤
     for (const e of this.events) if (!e.done && this.time >= e.at) { e.done = true; e.fn(); }
     this.events = this.events.filter((e) => !e.done);
     this._updatePreview();
     this._updateWorld();
-    this._updateProjectiles();
+    // 총알은 고정 스텝 물리라 슬로모션 땐 몇 틱에 한 번만
+    this._pacc = (this._pacc || 0) + ts;
+    while (this._pacc >= 1) { this._pacc -= 1; this._updateProjectiles(); }
     this._updateParticles();
     this._updateLineup();
     this._updateState();
@@ -488,11 +491,11 @@ export class Game {
     for (const e of this.enemies) {
       const d = e.game;
       if (e.flung) {
-        const f = e.flung;
-        e.position.x += f.vx; e.position.y += f.vy; e.angle += f.vr;
-        f.vx *= 0.99; f.vy = f.vy * 0.99 + 0.04;
+        const f = e.flung, ts = this._ts || 1;
+        e.position.x += f.vx * ts; e.position.y += f.vy * ts; e.angle += f.vr * ts;
+        const dmp = Math.pow(0.99, ts); f.vx *= dmp; f.vy = f.vy * dmp + 0.04 * ts;
         d.hitFlash = 0.3 + 0.2 * Math.sin(t / 60);
-        if (Math.random() < 0.35) this.particles.push({ type: 'circle', x: e.position.x, y: e.position.y, vx: 0, vy: 0, size: rand(3, 7), life: 18, max: 18, color: d.look?.color || '#B8F06A' });
+        if (Math.random() < 0.35 * ts) this.particles.push({ type: 'circle', x: e.position.x, y: e.position.y, vx: 0, vy: 0, size: rand(3, 7), life: 18, max: 18, color: d.look?.color || '#B8F06A' });
         if (t - f.born > 2600) e.flung = null;
         continue;
       }
@@ -663,6 +666,7 @@ export class Game {
         this._collide(p);
       }
       if (p.dead) continue;
+      this._updateWind(p, sp);
       p.angle += (p.vx > 0 ? 1 : -1) * Math.min(0.25, sp * 0.004);
       p.trail.push({ x: p.x, y: p.y });
       if (p.trail.length > 22) p.trail.shift();
@@ -676,13 +680,32 @@ export class Game {
     }
   }
 
+  // 바람 궤적 세기: 꼭대기를 지나 내려오며 빨라질수록 · 행성에 다가갈수록 커진다 (부딪히기 직전이 최대)
+  _updateWind(p, sp) {
+    const pl = this.planet, t = this.time;
+    if (!p.apexed && p.vy > 0.5 && t - p.born > 300) p.apexed = true;
+    let near = 0;
+    if (!pl.gone) {
+      const dx = pl.x - p.x, dy = pl.y - p.y, d = len(dx, dy) || 1;
+      if ((dx * p.vx + dy * p.vy) / (d * (sp || 1)) > 0.25) near = clamp(1 - (d - pl.R) / 900, 0, 1);
+    }
+    const fast = clamp((sp - 16) / 34, 0, 1);
+    const target = clamp((p.apexed || p.dashUntil > t || p.boostUntil > t ? fast * 0.8 : 0) + near * (0.6 + fast * 0.6), 0, 1.5);
+    p.wind = (p.wind || 0) + (target - (p.wind || 0)) * 0.25;
+    // 마지막 돌입: 반짝이는 바람 조각이 뒤로 흩날린다
+    if (p.wind > 0.8 && Math.random() < (p.wind - 0.6) * 0.9) {
+      const ux = p.vx / (sp || 1), uy = p.vy / (sp || 1), side = rand(-1, 1) * p.r * 1.1;
+      this.particles.push({ type: 'circle', x: p.x + ux * p.r + -uy * side, y: p.y + uy * p.r + ux * side, vx: -ux * rand(4, 9), vy: -uy * rand(4, 9), size: rand(3, 6) * (0.6 + p.wind * 0.5), life: 14, max: 14, color: Math.random() < 0.5 ? '#FFFFFF' : '#9BE8FF', drag: 0.92 });
+    }
+  }
+
   _collide(p) {
     const t = this.time;
     // 아이템
     for (const it of this.items) {
       if (!it.alive) continue;
       const R = ITEM_INFO[it.type].r;
-      if (len(it.x - p.x, it.y - p.y) < p.r + R * 0.9) this._pickItem(p, it);
+      if (len(it.x - p.x, it.y - p.y) < p.r + R * (it.type === 'star' ? 0.9 : 1.4)) this._pickItem(p, it); // 파워업은 방울 크기만큼
     }
     // 운석
     for (const m of this.meteors) {
@@ -926,6 +949,13 @@ export class Game {
         sfx('bomb_get', { vol: 0.8 });
         break;
     }
+    if (it.type !== 'star') {
+      // 비눗방울이 톡! 터진다
+      const R = ITEM_INFO[it.type].r * 1.6;
+      this.particles.push({ type: 'ring', x: it.x, y: it.y, r: R, maxR: R * 1.8, rk: 0.25, lw: 6, life: 14, max: 14, color: '#FFFFFF' });
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU, s = rand(3, 6); this.particles.push({ type: 'circle', x: it.x + Math.cos(a) * R, y: it.y + Math.sin(a) * R, vx: Math.cos(a) * s, vy: Math.sin(a) * s, size: rand(3, 6), life: 18, max: 18, color: i % 2 ? '#BDF2FF' : '#FFFFFF', drag: 0.9 }); }
+      sfx('slime_pop', { vol: 0.6, rate: 1.4 });
+    }
     if (info.label) {
       this._text(p.x, p.y - p.r - 30, info.label, info.color, 26, 60);
       this.particles.push({ type: 'glow', x: it.x, y: it.y, size: 90, grow: 0.8, color: info.color + 'EE', life: 16, max: 16 });
@@ -1095,6 +1125,7 @@ export class Game {
     else tgt = this._frame(this._planetBox(2.4));
     if (this._zoomKick) { tgt.z *= 1 - this._zoomKick; this._zoomKick *= 0.9; if (this._zoomKick < 0.01) this._zoomKick = 0; }
     const c = this.cam;
+    if (this._ts < 1) k = 1 - Math.pow(1 - k, this._ts);
     c.x += (tgt.x - c.x) * k; c.y += (tgt.y - c.y) * k;
     c.z *= Math.pow(tgt.z / c.z, k);
   }
@@ -1175,18 +1206,19 @@ export class Game {
     }
   }
   _updateParticles() {
+    const ts = this._ts || 1;
     for (const p of this.particles) {
-      p.life--;
-      if (p.type === 'ring') { p.r += (p.maxR - p.r) * (p.rk || 0.2); continue; }
-      if (p.drag) { p.vx *= p.drag; p.vy *= p.drag; }
-      p.x += p.vx || 0; p.y += p.vy || 0;
-      if (p.g) p.vy += p.g;
-      if (p.vr) p.rot += p.vr;
+      p.life -= ts;
+      if (p.type === 'ring') { p.r += (p.maxR - p.r) * (1 - Math.pow(1 - (p.rk || 0.2), ts)); continue; }
+      if (p.drag) { const d = ts === 1 ? p.drag : Math.pow(p.drag, ts); p.vx *= d; p.vy *= d; }
+      p.x += (p.vx || 0) * ts; p.y += (p.vy || 0) * ts;
+      if (p.g) p.vy += p.g * ts;
+      if (p.vr) p.rot += p.vr * ts;
     }
     this.particles = this.particles.filter((p) => p.life > 0);
     if (this.particles.length > 900) this.particles.splice(0, this.particles.length - 900);
-    this._shake = this._shake > 0.3 ? this._shake * 0.88 : 0;
-    this._flash = Math.max(0, this._flash - 0.035);
+    this._shake = this._shake > 0.3 ? this._shake * Math.pow(0.88, ts) : 0;
+    this._flash = Math.max(0, this._flash - 0.035 * ts);
   }
 
   // ── 렌더링 ───────────────────────────────────────
@@ -1256,6 +1288,53 @@ export class Game {
     if (!e.flung) drawHpBar(ctx, d, x, y, d.r);
   }
 
+  // 머리 앞쪽 바람 궤적: 앞을 감싸는 초승달 충격파 + 옆으로 흘러가는 바람 줄기. 행성 직전엔 크고 화려하게
+  _drawWind(ctx, p, t) {
+    const W = Math.min(1.5, p.wind), sp = len(p.vx, p.vy) || 1, ux = p.vx / sp, uy = p.vy / sp, nx = -uy, ny = ux, r = p.r;
+    const ang = Math.atan2(uy, ux), big = clamp((W - 0.55) / 0.5, 0, 1), a1 = Math.min(1, W * 1.3);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    // 앞쪽 공기 압축 빛 (마지막 돌입 때 커짐)
+    if (big > 0) {
+      const fx = p.x + ux * r * 1.1, fy = p.y + uy * r * 1.1, R = r * (1.6 + 2.2 * big);
+      const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, R);
+      g.addColorStop(0, `rgba(255,255,255,${0.7 * big})`); g.addColorStop(0.4, `rgba(140,225,255,${0.45 * big})`); g.addColorStop(1, 'rgba(140,225,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(fx, fy, R, 0, TAU); ctx.fill();
+    }
+    // 머리를 감싸는 바람막 (두꺼운 초승달)
+    {
+      const ro = r * (1.45 + 0.45 * big), ri = r * 1.12, span = 1.35 + 0.35 * big;
+      const g = ctx.createRadialGradient(p.x, p.y, ri, p.x, p.y, ro);
+      g.addColorStop(0, `rgba(200,240,255,${0.55 * a1})`); g.addColorStop(1, 'rgba(200,240,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(p.x, p.y, ro, ang - span / 2, ang + span / 2); ctx.arc(p.x, p.y, ri, ang + span / 2, ang - span / 2, true); ctx.closePath(); ctx.fill();
+    }
+    // 초승달 충격파 (앞에서 생겨 뒤로 흘러가며 퍼진다)
+    const nArc = 3 + Math.round(2 * big);
+    for (let i = 0; i < nArc; i++) {
+      const ph = (t / 140 + i / nArc) % 1;
+      const rr = r * (1.25 + 0.9 * ph + 0.6 * big), span = (1.5 - 0.5 * ph) * (0.9 + 0.3 * big);
+      const back = r * (-0.2 + 1.3 * ph);
+      const cx = p.x - ux * back, cy = p.y - uy * back;
+      ctx.strokeStyle = i % 2 && big > 0.2 ? `rgba(130,225,255,${(1 - ph) * 0.95 * a1})` : `rgba(255,255,255,${(1 - ph) * 0.95 * a1})`;
+      ctx.lineWidth = r * (0.16 + 0.12 * big) * (1 - ph * 0.6);
+      ctx.beginPath(); ctx.arc(cx, cy, rr, ang - span / 2, ang + span / 2); ctx.stroke();
+    }
+    // 옆으로 길게 흘러가는 바람 줄기
+    const nLine = 6 + Math.round(6 * big);
+    for (let i = 0; i < nLine; i++) {
+      const side = (i % 2 ? 1 : -1) * r * (0.85 + 0.3 * Math.floor(i / 2));
+      const ph = (t / 180 + i * 0.37) % 1;
+      const L = r * (2 + 3 * W) * (1 - ph * 0.35);
+      const sx = p.x + ux * r * (0.8 - ph * 2) + nx * side * (1 + ph * 0.3), sy = p.y + uy * r * (0.8 - ph * 2) + ny * side * (1 + ph * 0.3);
+      ctx.strokeStyle = i % 3 === 0 && big > 0.3 ? `rgba(150,230,255,${(1 - ph) * 0.85 * a1})` : `rgba(255,255,255,${(1 - ph) * 0.8 * a1})`;
+      ctx.lineWidth = r * (0.1 + 0.07 * big);
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx - ux * L * 0.5 + nx * side * 0.2, sy - uy * L * 0.5 + ny * side * 0.2, sx - ux * L, sy - uy * L); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   _drawProjectile(ctx, p, t) {
     const boosting = p.boostUntil > t || p.dashUntil > t;
     const col = p.stats.char.color;
@@ -1299,6 +1378,7 @@ export class Game {
     drawDino(ctx, p.x + shake, p.y + shake, p.r * pop, p.angle, p.look, {
       head: true, dir: p.dir, grade: p.stats.grade, time: t, dash: boosting, vel: { x: p.vx, y: p.vy }, phase: p.born / 1000,
     });
+    if (!p.embedded && p.wind > 0.05) this._drawWind(ctx, p, t);
     if (p.bomb) {
       const im = spaceImg('item_bomb');
       if (im) { const s = p.r * 0.9; ctx.drawImage(im, p.x + p.r * 0.5, p.y - p.r * 1.3, s, s * (im.naturalHeight / im.naturalWidth)); }

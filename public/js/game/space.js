@@ -267,10 +267,13 @@ export function drawItem(ctx, it, t) {
   const x = it.x, y = it.y + (it.pulled ? 0 : bob);
   const R = ITEM_INFO[it.type].r;
   if (it.type !== 'star') {
-    // 파워업 후광
-    const glow = ctx.createRadialGradient(x, y, R * 0.4, x, y, R * 1.9);
-    glow.addColorStop(0, ITEM_INFO[it.type].color + '88'); glow.addColorStop(1, ITEM_INFO[it.type].color + '00');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, R * 1.9, 0, TAU); ctx.fill();
+    // 파워업 후광 — 크게 숨 쉬듯 (별과 확실히 다르게)
+    const col = ITEM_INFO[it.type].color, br = 0.75 + 0.25 * Math.sin(t / 260 + it.phase);
+    const glow = ctx.createRadialGradient(x, y, R * 0.6, x, y, R * 3.1);
+    glow.addColorStop(0, col + 'AA'); glow.addColorStop(0.5, col + '44'); glow.addColorStop(1, col + '00');
+    ctx.globalAlpha = br;
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, R * 3.1, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
   }
   const pop = 1 + 0.06 * Math.sin(t / 200 + it.phase);
   ctx.save(); ctx.translate(x, y); ctx.scale(pop, pop);
@@ -302,6 +305,35 @@ export function drawItem(ctx, it, t) {
     case 'magnet': drawMagnet(ctx, R); break;
   }
   ctx.restore();
+  if (it.type !== 'star') drawItemBubble(ctx, x, y, R * 1.6, t, it.phase, ITEM_INFO[it.type].color);
+}
+// 아이템을 가둔 비눗방울: 출렁이는 투명 막 + 무지갯빛 테두리 + 하이라이트 + 둘레를 도는 반짝이
+function drawItemBubble(ctx, x, y, r, t, ph, col) {
+  const wx = 1 + 0.045 * Math.sin(t / 230 + ph), wy = 1 + 0.045 * Math.sin(t / 230 + ph + Math.PI);
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(wx, wy);
+  const film = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r);
+  film.addColorStop(0, 'rgba(255,255,255,0)'); film.addColorStop(0.8, col + '30'); film.addColorStop(1, 'rgba(255,255,255,.45)');
+  ctx.fillStyle = film; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+  ctx.lineWidth = r * 0.07; ctx.strokeStyle = 'rgba(255,255,255,.85)';
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  // 무지갯빛 (테두리를 따라 천천히 돈다)
+  ctx.lineWidth = r * 0.06;
+  const rot = t / 1400 + ph;
+  for (const [c, a0] of [['rgba(127,227,255,.9)', 0], ['rgba(255,143,224,.85)', 2.1], ['rgba(255,228,92,.8)', 4.2]]) {
+    ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(0, 0, r * 0.94, rot + a0, rot + a0 + 1.1); ctx.stroke();
+  }
+  // 하이라이트
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  ctx.beginPath(); ctx.ellipse(-r * 0.42, -r * 0.48, r * 0.24, r * 0.12, -0.7, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(-r * 0.12, -r * 0.7, r * 0.06, 0, TAU); ctx.fill();
+  ctx.restore();
+  // 둘레를 도는 반짝이 2개
+  for (let k = 0; k < 2; k++) {
+    const a = t / 700 + ph + k * Math.PI, sx = x + Math.cos(a) * r * 1.18, sy = y + Math.sin(a) * r * 1.18, s = r * (0.14 + 0.05 * Math.sin(t / 120 + k * 2));
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath(); ctx.moveTo(sx, sy - s); ctx.lineTo(sx + s * 0.3, sy - s * 0.3); ctx.lineTo(sx + s, sy); ctx.lineTo(sx + s * 0.3, sy + s * 0.3); ctx.lineTo(sx, sy + s); ctx.lineTo(sx - s * 0.3, sy + s * 0.3); ctx.lineTo(sx - s, sy); ctx.lineTo(sx - s * 0.3, sy - s * 0.3); ctx.closePath(); ctx.fill();
+  }
 }
 function starShape(ctx, x, y, r, color) {
   ctx.fillStyle = color; ctx.beginPath();

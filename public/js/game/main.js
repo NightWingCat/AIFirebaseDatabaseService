@@ -1,5 +1,6 @@
 // 게임 화면 흐름 — 메뉴 · 런(로그라이크) · 카드 선택 · 결과 · 스킨/뽑기 · 랭킹 · 훈장 · Slack
 import { cardIcon } from './icons.js';
+import { drawCardArt } from './cardart.js';
 import { ready, checkAdmin, logout } from '../auth.js';
 import { Game, drawCocobiFit, preloadBackgrounds } from './engine.js';
 import { preloadRigs } from './sprites.js';
@@ -265,9 +266,11 @@ function showCards(bonus, gold, res) {
     b.querySelector('b').textContent = ch ? `${c.name} : ${ch.name}` : c.name;
     b.querySelector('p').textContent = ch ? `${ch.name}만 ${c.desc}` : `모두 ${c.desc}`;
     b.querySelector('.who').textContent = ch ? `${ch.name} 전용` : '코코비 가족 모두';
-    const cv = b.querySelector('canvas'), ctx = cv.getContext('2d');
-    if (ch) { ctx.translate(0, 12); drawCocobiFit(ctx, SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`], cv.width, cv.height - 14, { pose: 'happy' }); }
-    else CHARACTERS.forEach((cc, i) => { ctx.save(); ctx.translate(i * 52 - 2, 30); drawCocobiFit(ctx, SKIN[pl.equipped[cc.id]] || SKIN[`${cc.id}_normal`], 70, 90); ctx.restore(); });
+    const cv = b.querySelector('canvas');
+    const lookOf = (id) => SKIN[pl.equipped[id]] || SKIN[`${id}_normal`];
+    const job = { cv, id: c.id, look: ch ? lookOf(ch.id) : null, family: CHARACTERS.map((cc) => lookOf(cc.id)) };
+    b._art = job;
+    cardArt(job);
     // 탭하면 고르기만 — [최종 선택]을 눌러야 확정
     b.onclick = () => {
       if (!box.classList.contains('show') || picked?.done) return;
@@ -298,6 +301,23 @@ function showCards(bonus, gold, res) {
   $('mods-line').textContent = run.cards.length ? `보유 강화: ${modsSummary()}` : '';
   show('ov-cards');
 }
+// 카드 썸네일 애니메이션 — 화면에 붙어 있는 캔버스만 그린다
+const artJobs = new Set();
+let artRaf = 0;
+function cardArt(job) {
+  artJobs.add(job);
+  if (artRaf) return;
+  const t0 = performance.now();
+  const tick = () => {
+    const t = performance.now() - t0;
+    for (const j of artJobs) {
+      if (!j.cv.isConnected || !j.cv.offsetParent) { artJobs.delete(j); continue; } // 닫힌 창은 그만
+      drawCardArt(j.cv.getContext('2d'), j.cv.width, j.cv.height, j.id, j.look, j.family, t);
+    }
+    artRaf = artJobs.size ? requestAnimationFrame(tick) : 0;
+  };
+  artRaf = requestAnimationFrame(tick);
+}
 // 카드 획득! (짜잔) — 고른 카드가 가운데로 커지며 빛줄기 · 반짝이
 function cardGet(src, done) {
   const host = $('ov-cards').parentElement;
@@ -307,8 +327,8 @@ function cardGet(src, done) {
   card.classList.remove('picked');
   card.removeAttribute('style');
   card.style.setProperty('--cc', src.style.getPropertyValue('--cc') || '#FFC34A');
-  const c0 = src.querySelector('canvas'), c1 = card.querySelector('canvas');
-  c1.getContext('2d').drawImage(c0, 0, 0);
+  const c1 = card.querySelector('canvas');
+  if (src._art) cardArt({ ...src._art, cv: c1 }); // 획득 연출 카드도 계속 움직인다
   wrap.innerHTML = '<div class="rays"></div><div class="cg-title">카드 획득!</div>';
   wrap.append(card);
   for (let i = 0; i < 18; i++) {
@@ -320,6 +340,7 @@ function cardGet(src, done) {
     wrap.append(sp);
   }
   host.append(wrap);
+  $('ov-cards').hidden = true; // 뒤의 카드 고르기 창은 닫는다
   sfx('grow', { vol: 0.8 });
   setTimeout(() => { sfx('clear', { vol: 0.7 }); sfx('star', { vol: 0.8, rate: 1.3 }); }, 260);
   setTimeout(() => { wrap.classList.add('out'); done(); }, 1700);
