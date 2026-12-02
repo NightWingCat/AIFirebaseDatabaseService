@@ -505,6 +505,7 @@ export class Game {
       body, stats: st, r, look: st.look, charId: c.id, child,
       skillLeft: child ? 0 : st.skillUses, pierceLeft: st.pierce, born: this.time, slowTime: 0, trail: [],
       autoAt: this.time + AUTO_MIN_AGE, hitAt: 0, hitGround: false,
+      dir: vel.x < -0.5 ? -1 : 1, // 쏜 방향 — 튕겨 나와도 얼굴은 그대로
     };
     body.proj = p;
     Composite.add(this.world, body);
@@ -566,6 +567,7 @@ export class Game {
         const d = len(dx, dy) || 1;
         const s = clamp(Math.max(sp, 18) * 2.2 * (1 + mods.mamaBoost) * (1 + (st.skillMult - 1) * 0.2), 0, MAX_SPEED);
         Body.setVelocity(body, { x: (dx / d) * s, y: (dy / d) * s });
+        if (Math.abs(dx / d) > 0.2) p.dir = dx < 0 ? -1 : 1; // 부스터로 방향을 틀면 그쪽을 본다
         p.dashUntil = this.time + 500;
         this._text(pos.x, pos.y - 30, '부스터!', '#FFC34A', 22);
         break;
@@ -851,7 +853,7 @@ export class Game {
     // 투사체
     for (const p of this.projectiles) {
       if (p.trail.length > 1) drawTrail(ctx, p);
-      if (p.body) drawDino(ctx, p.body.position.x, p.body.position.y, p.r, p.body.angle, p.look, { head: true, grade: p.stats.grade, time: this.time, dash: p.dashUntil && this.time < p.dashUntil, vel: Body.getVelocity(p.body), phase: p.born / 1000 });
+      if (p.body) drawDino(ctx, p.body.position.x, p.body.position.y, p.r, p.body.angle, p.look, { head: true, dir: p.dir, grade: p.stats.grade, time: this.time, dash: p.dashUntil && this.time < p.dashUntil, vel: Body.getVelocity(p.body), phase: p.born / 1000 });
     }
     let bubbleAt = null;
     if (loaded) {
@@ -860,7 +862,9 @@ export class Game {
       const hop = a && a.path.length;
       const at = hop ? { x: a.x, y: a.y } : lp;
       const sq = a ? squash(this.time, a.land, hop) : null;
-      if (!hop || a.path[0].t0 <= this.time) drawDino(ctx, at.x, at.y, st.r, 0, st.look, { head: true, grade: st.grade, time: this.time, pose: 'idle', ...sq });
+      // 새총을 오른쪽으로 당기면(= 왼쪽으로 쏨) 얼굴도 왼쪽을 본다
+      const aimDir = !hop && this.pull && this.pull.x > 4 ? -1 : 1;
+      if (!hop || a.path[0].t0 <= this.time) drawDino(ctx, at.x, at.y, st.r, 0, st.look, { head: true, dir: aimDir, grade: st.grade, time: this.time, pose: 'idle', ...sq });
       bubbleAt = { x: at.x + st.r * 0.2, y: at.y - st.r * 1.25 };
     }
     drawSlingFront(ctx, sl, lp);
@@ -1266,14 +1270,16 @@ function drawCocobi(ctx, x, y, r, look, opts) {
   const v = opts.vel, sp = v ? Math.hypot(v.x, v.y) : 0;
   let pose = opts.pose || (sp > 2.2 ? 'fly' : 'idle');
   let ang = 0;
+  // dir: 바라보는 쪽 (1 = 오른쪽/목표, -1 = 왼쪽 — 새총을 반대로 당겨 뒤로 쏜 경우)
+  const dir = opts.dir < 0 ? -1 : 1;
   if (opts.head) {
-    // 머리 총알: 항상 오른쪽(목표)을 보며 날아가는 방향으로 고개만 살짝 든다/숙인다.
-    // 구르는 중엔 몸체 회전을 흔들림으로만 (뒤집혀서 왼쪽을 보지 않게)
-    if (v && sp > 2) ang = clamp(Math.atan2(v.y, Math.abs(v.x)) * 0.6, -0.7, 0.7);
+    // 머리 총알: 쏜 방향을 보며, 날아가는 방향으로 고개만 살짝 든다/숙인다.
+    // 구르는 중엔 몸체 회전을 흔들림으로만 (뒤집혀서 반대쪽을 보지 않게)
+    if (v && sp > 2) ang = dir * clamp(Math.atan2(v.y, Math.abs(v.x)) * 0.6, -0.7, 0.7);
     else ang = Math.sin(opts.angle || 0) * 0.3;
   } else if (pose === 'fly' && v) {
     const a = Math.atan2(v.y, Math.abs(v.x));
-    ang = (a - P.heading) * P.tilt;
+    ang = dir * (a - P.heading) * P.tilt;
   }
   if (look.aura || opts.dash) {
     const pulse = 1 + 0.08 * Math.sin((opts.time || 0) / 150);
@@ -1282,9 +1288,10 @@ function drawCocobi(ctx, x, y, r, look, opts) {
     g.addColorStop(0, (look.aura || '#FFFFFF') + 'AA'); g.addColorStop(1, (look.aura || '#FFFFFF') + '00');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
   }
-  // 원본이 왼쪽을 보는 포즈는 좌우 반전 → 모두 오른쪽을 본다 (반전하면 회전 방향도 거울상)
+  // 원본이 왼쪽을 보는 포즈는 한 번 더 뒤집어서, 최종적으로 dir 쪽을 보게 한다.
+  // (회전은 화면 기준으로 먼저 적용되므로 반전 여부와 상관없이 ang 그대로)
   const draw = (def, size) => drawSprite(ctx, def, x, y, {
-    anchor: 'center', angle: def.faceLeft ? -ang : ang, flip: def.faceLeft, t: opts.time || 0, phase: opts.phase || 0, sx: opts.sx, sy: opts.sy, ...size,
+    anchor: 'center', angle: ang, flip: def.faceLeft !== (dir < 0), t: opts.time || 0, phase: opts.phase || 0, sx: opts.sx, sy: opts.sy, ...size,
   });
   if (opts.head && draw(charSprite(look, pose, true), { fit: r * HEAD_FIT })) return true;
   return draw(charSprite(look, pose), { h: r * CHAR_H });
