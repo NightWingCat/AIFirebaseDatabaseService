@@ -1,4 +1,5 @@
 // 게임 화면 흐름 — 메뉴 · 런(로그라이크) · 카드 선택 · 결과 · 스킨/뽑기 · 랭킹 · 훈장 · Slack
+import { cardIcon } from './icons.js';
 import { ready, checkAdmin, logout } from '../auth.js';
 import { Game, drawCocobiFit, preloadBackgrounds } from './engine.js';
 import { preloadRigs } from './sprites.js';
@@ -230,7 +231,7 @@ function showCards(bonus, gold, res) {
     const b = document.createElement('button');
     b.className = `card${c.rare ? ' rare' : ''}`;
     b.dataset.sfx = 'card';
-    b.innerHTML = `<span class="ic">${c.icon}</span><span class="grp ${c.group}">${label[c.group]}${c.rare ? ' · 희귀' : ''}</span><b></b><p></p>`;
+    b.innerHTML = `<span class="ic ${c.group}">${cardIcon(c.id)}</span><span class="grp ${c.group}">${label[c.group]}${c.rare ? ' · 희귀' : ''}</span><b></b><p></p>`;
     b.querySelector('b').textContent = c.name;
     b.querySelector('p').textContent = c.desc;
     b.onclick = () => {

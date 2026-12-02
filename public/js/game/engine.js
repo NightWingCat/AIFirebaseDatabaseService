@@ -107,7 +107,7 @@ export class Game {
     for (const c of CHARACTERS) {
       const sk = this.loadout.skins[c.id];
       const look = SKIN[sk?.skinId] || SKIN[`${c.id}_normal`];
-      defs.push(charSprite(look, 'idle'), charSprite(look, 'fly'));
+      defs.push(charSprite(look, 'idle', true), charSprite(look, 'fly', true));
     }
     for (const b of Composite.allBodies(this.world)) if (b.game?.kind === 'alien') defs.push(...alienDefs(b.game));
     defs.push(ROBOT_IDLE);
@@ -636,11 +636,11 @@ export class Game {
     // 투사체
     for (const p of this.projectiles) {
       if (p.trail.length > 1) drawTrail(ctx, p);
-      if (p.body) drawDino(ctx, p.body.position.x, p.body.position.y, p.r, p.body.angle, p.look, { grade: p.stats.grade, time: this.time, dash: p.dashUntil && this.time < p.dashUntil, vel: Body.getVelocity(p.body), phase: p.born / 1000 });
+      if (p.body) drawDino(ctx, p.body.position.x, p.body.position.y, p.r, p.body.angle, p.look, { head: true, grade: p.stats.grade, time: this.time, dash: p.dashUntil && this.time < p.dashUntil, vel: Body.getVelocity(p.body), phase: p.born / 1000 });
     }
     if (loaded) {
       const st = this.projStats(this.charId);
-      drawDino(ctx, lp.x, lp.y, st.r, 0, st.look, { grade: st.grade, time: this.time, pose: 'idle' });
+      drawDino(ctx, lp.x, lp.y, st.r, 0, st.look, { head: true, grade: st.grade, time: this.time, pose: 'idle' });
     }
     drawSlingFront(ctx, sl, lp);
 
@@ -991,31 +991,38 @@ function drawTrail(ctx, p) {
 }
 
 // 코코비 캐릭터 — 키글 스파인 리그(의상 스킨) 프레임을 그린다. 리소스가 없으면 벡터 공룡볼로 대체
-// opts: { pose: 'idle'|'fly'|'happy', vel: {x,y}, time, phase, dash, grade }
+// opts: { pose: 'idle'|'fly'|'happy', vel: {x,y}, time, phase, dash, grade, head: 머리만(총알) }
 export function drawDino(ctx, x, y, r, angle, look, opts = {}) {
-  if (look.rig && drawCocobi(ctx, x, y, r, look, opts)) return;
+  if (look.rig && drawCocobi(ctx, x, y, r, look, { ...opts, angle })) return;
   drawDinoVector(ctx, x, y, r, angle, look, opts);
 }
 
 const CHAR_H = 3.3; // 히트박스 반지름 대비 캐릭터 키
+const HEAD_FIT = 2.7; // 머리 총알: 히트박스 반지름 대비 머리 긴 변 (머리카락·헬멧이 살짝 삐져나오게)
 function drawCocobi(ctx, x, y, r, look, opts) {
   const P = RIG_POSES[look.rig];
   const v = opts.vel, sp = v ? Math.hypot(v.x, v.y) : 0;
   let pose = opts.pose || (sp > 2.2 ? 'fly' : 'idle');
   let ang = 0, flip = false;
-  if (pose === 'fly' && v) {
+  if (opts.head) {
+    // 머리 총알: 물리 몸체 회전을 그대로 따라 굴러간다
+    flip = !!v && v.x < -0.3;
+    ang = opts.angle || 0;
+  } else if (pose === 'fly' && v) {
     flip = v.x < -0.3;
     const a = Math.atan2(v.y, Math.abs(v.x));
     ang = (a - P.heading) * P.tilt * (flip ? -1 : 1);
   }
   if (look.aura || opts.dash) {
     const pulse = 1 + 0.08 * Math.sin((opts.time || 0) / 150);
-    const R = r * 2.1 * pulse;
+    const R = r * (opts.head ? 1.8 : 2.1) * pulse;
     const g = ctx.createRadialGradient(x, y, r * 0.6, x, y, R);
     g.addColorStop(0, (look.aura || '#FFFFFF') + 'AA'); g.addColorStop(1, (look.aura || '#FFFFFF') + '00');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
   }
-  return drawSprite(ctx, charSprite(look, pose), x, y, { h: r * CHAR_H, anchor: 'center', angle: ang, flip, t: opts.time || 0, phase: opts.phase || 0 });
+  const o = { anchor: 'center', angle: ang, flip, t: opts.time || 0, phase: opts.phase || 0 };
+  if (opts.head && drawSprite(ctx, charSprite(look, pose, true), x, y, { ...o, fit: r * HEAD_FIT })) return true;
+  return drawSprite(ctx, charSprite(look, pose), x, y, { ...o, h: r * CHAR_H });
 }
 
 // 캔버스 상자 안에 꽉 차게 (메뉴 · 스킨 카드 · 뽑기 연출)

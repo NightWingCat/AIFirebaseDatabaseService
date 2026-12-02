@@ -72,7 +72,11 @@ h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
 /* 강화 카드 */
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
 .card { text-align: left; flex-direction: column; align-items: flex-start; padding: 16px; border-radius: 18px; min-height: 170px; gap: 6px; }
-.card .ic { font-size: 34px; }
+.card .ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: var(--blue); box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .18), 0 2px 0 rgba(0, 0, 0, .12); }
+.card .ic svg { width: 34px; height: 34px; }
+.card .ic.scale { background: var(--green); } .card .ic.power { background: var(--red); }
+.card.rare .ic { background: linear-gradient(135deg, #A45CFF, #6E2FC8); }
+.card:hover .ic { transform: rotate(-6deg) scale(1.06); } .card .ic { transition: transform .15s; }
 .card .grp { font-size: 11px; font-weight: 900; letter-spacing: 1px; padding: 2px 8px; border-radius: 999px; color: #fff; }
 .card .grp.growth { background: var(--blue); } .card .grp.scale { background: var(--green); } .card .grp.power { background: var(--red); }
 .card b { font-size: 17px; }

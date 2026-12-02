@@ -80,10 +80,19 @@ export const RIG_POSES = {
   lobi_vamp: POSE_VAMP, coco_vamp: POSE_VAMP, bob_vamp: POSE_VAMP, donna_vamp: POSE_VAMP,
   bob_home: POSE_HOME, donna_home: POSE_HOME,
 };
-// 스킨 + 포즈 → 스프라이트 정의
-export function charSprite(look, pose = 'idle') {
+// 머리 뼈 — 총알로 쓸 때 몸통을 떼고 이 뼈 아래(얼굴·머리카락·헬멧·모자)만 그린다
+// 우주 경찰 리그는 헬멧 뼈가 머리의 부모라 헬멧까지 같이 나온다
+export const RIG_HEAD = {
+  lobi_space: ['lb_helmet_1', 'lb_hair'], coco_space: ['cc_helmet_1'],
+  lobi_vamp: ['lb_head'], coco_vamp: ['cc_head_1'], bob_vamp: ['bb_head_1'], donna_vamp: ['dnn_head_1'],
+  bob_home: ['bb_head_1'], donna_home: ['dnn_head_1'],
+};
+// 스킨 + 포즈 → 스프라이트 정의 (head: 머리만)
+export function charSprite(look, pose = 'idle', head = false) {
   const P = RIG_POSES[look.rig] || POSE_SPACE;
-  return { rig: look.rig, skins: look.skins, anim: P[pose] || P.idle, frames: pose === 'fly' ? 6 : 8, res: 220 };
+  const d = { rig: look.rig, skins: look.skins, anim: P[pose] || P.idle, frames: pose === 'fly' ? 6 : 8, res: head ? 160 : 220 };
+  if (head && RIG_HEAD[look.rig]) d.only = RIG_HEAD[look.rig];
+  return d;
 }
 
 export const SKINS = CHARACTERS.flatMap((c) => SKIN_LOOKS[c.id].map((s) => ({ ...s, id: `${c.id}_${s.grade}`, charId: c.id })));
