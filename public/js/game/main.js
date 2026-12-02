@@ -354,9 +354,8 @@ function onHud(h) {
   if (shots.children.length !== total) shots.innerHTML = '<span></span>'.repeat(total);
   [...shots.children].forEach((s, i) => s.classList.toggle('used', i >= h.shotsLeft));
   for (const b of $('picker').children) b.disabled = h.state !== 'aiming';
-  const skillBtn = $('btn-skill');
-  skillBtn.hidden = !h.skillReady;
-  if (h.skillReady) skillBtn.firstChild.textContent = CHAR[h.skillChar]?.skill || '스킬';
+  // 스킬은 조건을 만족하면 자동 발동 — 버튼은 숨긴다 (탭 / Space 로 미리 쓰는 것은 그대로 가능)
+  $('btn-skill').hidden = true;
 }
 $('btn-skill').dataset.sfx = 'skill';
 $('btn-skill').onclick = (e) => { e.stopPropagation(); game.useSkill(); };

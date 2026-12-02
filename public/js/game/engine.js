@@ -17,7 +17,14 @@ const MAX_SPEED = 42;
 const GRAVITY_STEP = 1 * 0.001 * BASE_DT * BASE_DT; // 기준 스텝당 중력 가속 (궤적 미리보기용)
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const QUEUE_SHOW = 6; // 대기열에 그리는 최대 인원 (나머지는 +N)
+const QUEUE_SHOW = 6;
+// 자동 스킬 조건
+const AUTO_MIN_AGE = 260;     // 발사 직후 바로 터지지 않게(ms)
+const AUTO_COOLDOWN = 700;    // 연속 스킬 카드가 있을 때 다음 발동까지(ms)
+const AUTO_LOBI_RANGE = 300;  // 로비: 앞길 이 거리 안에 목표
+const AUTO_COCO_ALT = 240;    // 코코: 떨어지며 이 높이 아래로 오면 분열
+const AUTO_COCO_NEAR = 190;   // 코코: 낮게 날아도 목표가 이만큼 가까우면 분열
+const AUTO_MAMA_NEAR = 260;   // 엄마: 외계인이 이만큼 가까우면 바로 부스터 // 대기열에 그리는 최대 인원 (나머지는 +N)
 
 // 착지 찌그러짐 / 공중 늘어남
 function squash(now, land, inAir) {
@@ -371,6 +378,7 @@ export class Game {
 
   _projectileHit(pair, p, body, other, impact) {
     const pan = panOf(body.position.x);
+    if (impact > 1.5 && !p.hitAt) { p.hitAt = this.time; p.hitGround = !other.game; }
     if (other.isStatic && impact > 4) sfx('land', { vol: Math.min(1, impact / 14), pan });
     else if (other.game && impact > 2.5) {
       const d0 = other.game, v = Math.min(1, impact / 16);
@@ -496,6 +504,7 @@ export class Game {
     const p = {
       body, stats: st, r, look: st.look, charId: c.id, child,
       skillLeft: child ? 0 : st.skillUses, pierceLeft: st.pierce, born: this.time, slowTime: 0, trail: [],
+      autoAt: this.time + AUTO_MIN_AGE, hitAt: 0, hitGround: false,
     };
     body.proj = p;
     Composite.add(this.world, body);
@@ -504,11 +513,14 @@ export class Game {
     return p;
   }
 
-  useSkill() {
+  // 스킬 발동 — 조건을 만족하면 _autoSkill 이 자동으로 부른다 (탭 / Space 로 미리 쓸 수도 있음)
+  // aim: {x, y} 돌격 목표 (엄마)
+  useSkill(p = null, aim = null) {
     if (this.state !== 'flying') return;
-    const p = this.projectiles.find((q) => !q.child && q.body && q.skillLeft > 0 && !q.dead);
-    if (!p) return;
+    p = p || this.projectiles.find((q) => !q.child && q.body && q.skillLeft > 0 && !q.dead);
+    if (!p || !p.body || p.dead || p.skillLeft <= 0) return;
     p.skillLeft--;
+    p.autoAt = this.time + AUTO_COOLDOWN;
     sfx(`skill_${p.charId}`, { pan: panOf(p.body.position.x) });
     const st = p.stats, mods = this.loadout.mods;
     const body = p.body;
@@ -523,14 +535,16 @@ export class Game {
         this._text(pos.x, pos.y - 30, '돌진!', '#5BB8F5', 22);
         break;
       }
-      case 'coco': { // 분열
+      case 'coco': { // 분열 — 아래쪽 앞으로 부채꼴
         const n = 3 + mods.cocoSplit;
-        const base = Math.atan2(v.y, v.x);
-        const spread = (14 * Math.PI) / 180;
+        // 진행 방향을 기준으로 하되, 최소 30° 아래를 향해 펼쳐져 떨어지게
+        const base = clamp(Math.atan2(v.y, Math.abs(v.x)), (30 * Math.PI) / 180, (70 * Math.PI) / 180);
+        const fan = Math.min((52 * Math.PI) / 180, ((n - 1) * 22 * Math.PI) / 180); // 부채꼴 전체 각
+        const s = Math.max(sp, 12) * (1 + (st.skillMult - 1) * 0.2);
         for (let i = 0; i < n; i++) {
-          const a = base + (i - (n - 1) / 2) * spread;
-          const s = Math.max(sp, 12) * (1 + (st.skillMult - 1) * 0.2);
-          this._makeProjectile(pos.x, pos.y, st, { x: Math.cos(a) * s, y: Math.sin(a) * s }, true);
+          const a = base + (n === 1 ? 0 : (i / (n - 1) - 0.5) * fan);
+          const k = 1 - Math.abs(i / Math.max(1, n - 1) - 0.5) * 0.12; // 가운데가 살짝 빠름
+          this._makeProjectile(pos.x, pos.y, st, { x: Math.cos(a) * s * k * Math.sign(v.x || 1), y: Math.sin(a) * s * k }, true);
         }
         p.dead = true;
         this.removeQueue.add(body);
@@ -547,8 +561,8 @@ export class Game {
         break;
       }
       case 'mama': { // 부스터 돌격 — 포인터 방향
-        let dx = this.pointer.x - pos.x, dy = this.pointer.y - pos.y;
-        if (!this.pointer.fresh || len(dx, dy) < 30) { dx = v.x; dy = v.y; }
+        let dx = v.x, dy = v.y;
+        if (aim) { dx = aim.x - pos.x; dy = aim.y - pos.y; }
         const d = len(dx, dy) || 1;
         const s = clamp(Math.max(sp, 18) * 2.2 * (1 + mods.mamaBoost) * (1 + (st.skillMult - 1) * 0.2), 0, MAX_SPEED);
         Body.setVelocity(body, { x: (dx / d) * s, y: (dy / d) * s });
@@ -561,7 +575,59 @@ export class Game {
     this._emitHud();
   }
 
+  // ── 자동 스킬 ─────────────────────────────────────
+  // 로비: 앞길에 목표가 들어오면 돌진 · 코코: 꼭대기를 지나 적당한 높이로 내려오면 부채꼴 분열
+  // 아빠: 처음 부딪히는 순간 쿵 · 엄마: 떨어지기 시작하면(또는 외계인 근처) 가장 가까운 외계인에게 부스터
+  _autoSkill(p) {
+    if (this.state !== 'flying' || p.child || p.dead || !p.body || p.skillLeft <= 0 || this.time < p.autoAt) return;
+    const b = p.body, pos = b.position, v = Body.getVelocity(b), sp = len(v.x, v.y);
+    const alt = this._groundAt(pos.x) - pos.y; // 땅에서 높이
+    const targets = Composite.allBodies(this.world).filter((o) => o.game && !this.removeQueue.has(o) && (o.game.kind === 'alien' || o.game.kind === 'block'));
+    const aliens = targets.filter((o) => o.game.kind === 'alien');
+    const nearest = (list) => {
+      let best = null, bd = Infinity;
+      for (const o of list) { const d = len(o.position.x - pos.x, o.position.y - pos.y); if (d < bd) { bd = d; best = o; } }
+      return best && { body: best, d: bd };
+    };
+    switch (p.charId) {
+      case 'lobi': { // 진행 방향 앞 AUTO_LOBI_RANGE 안에 목표가 있으면
+        if (sp < 4) return;
+        const ux = v.x / sp, uy = v.y / sp;
+        const hit = targets.some((o) => {
+          const dx = o.position.x - pos.x, dy = o.position.y - pos.y;
+          const along = dx * ux + dy * uy, perp = Math.abs(dx * uy - dy * ux);
+          const size = o.game.kind === 'alien' ? o.game.r : Math.max(o.game.w, o.game.h) / 2;
+          return along > 0 && along < AUTO_LOBI_RANGE && perp < p.r + size + 10;
+        });
+        if (hit) this.useSkill(p);
+        break;
+      }
+      case 'coco': { // 내려오기 시작 + 적당한 높이 / 또는 낮게 날아 목표 바로 앞
+        const falling = v.y > 0.8;
+        const near = nearest(targets);
+        if ((falling && alt < AUTO_COCO_ALT && alt > 40) || (near && near.d < AUTO_COCO_NEAR && alt > 30)) this.useSkill(p);
+        break;
+      }
+      case 'papa': { // 첫 충돌 — 땅에 떨어졌으면 폭발 반경 안에 목표가 있을 때만
+        if (!p.hitAt) return;
+        const near = nearest(targets);
+        const R = 130 * (1 + this.loadout.mods.papaBlast);
+        if (!p.hitGround || (near && near.d < R * 0.9)) this.useSkill(p);
+        else p.hitAt = 0; // 다음 충돌을 기다린다
+        break;
+      }
+      case 'mama': { // 꼭대기를 지나 떨어지기 시작하거나 외계인이 가까우면, 가장 가까운 외계인에게
+        const ahead = aliens.filter((o) => o.position.x > pos.x - 40);
+        const t = nearest(ahead.length ? ahead : aliens);
+        if (!t) return;
+        if (v.y > 0.6 || t.d < AUTO_MAMA_NEAR) this.useSkill(p, { x: t.body.position.x, y: t.body.position.y });
+        break;
+      }
+    }
+  }
+
   _updateProjectiles() {
+    for (const p of [...this.projectiles]) if (p.body && !p.dead) this._autoSkill(p);
     for (const p of this.projectiles) {
       if (!p.body || p.dead) continue;
       const b = p.body;
@@ -1199,15 +1265,15 @@ function drawCocobi(ctx, x, y, r, look, opts) {
   const P = RIG_POSES[look.rig];
   const v = opts.vel, sp = v ? Math.hypot(v.x, v.y) : 0;
   let pose = opts.pose || (sp > 2.2 ? 'fly' : 'idle');
-  let ang = 0, flip = false;
+  let ang = 0;
   if (opts.head) {
-    // 머리 총알: 물리 몸체 회전을 그대로 따라 굴러간다
-    flip = !!v && v.x < -0.3;
-    ang = opts.angle || 0;
+    // 머리 총알: 항상 오른쪽(목표)을 보며 날아가는 방향으로 고개만 살짝 든다/숙인다.
+    // 구르는 중엔 몸체 회전을 흔들림으로만 (뒤집혀서 왼쪽을 보지 않게)
+    if (v && sp > 2) ang = clamp(Math.atan2(v.y, Math.abs(v.x)) * 0.6, -0.7, 0.7);
+    else ang = Math.sin(opts.angle || 0) * 0.3;
   } else if (pose === 'fly' && v) {
-    flip = v.x < -0.3;
     const a = Math.atan2(v.y, Math.abs(v.x));
-    ang = (a - P.heading) * P.tilt * (flip ? -1 : 1);
+    ang = (a - P.heading) * P.tilt;
   }
   if (look.aura || opts.dash) {
     const pulse = 1 + 0.08 * Math.sin((opts.time || 0) / 150);
@@ -1216,9 +1282,12 @@ function drawCocobi(ctx, x, y, r, look, opts) {
     g.addColorStop(0, (look.aura || '#FFFFFF') + 'AA'); g.addColorStop(1, (look.aura || '#FFFFFF') + '00');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
   }
-  const o = { anchor: 'center', angle: ang, flip, t: opts.time || 0, phase: opts.phase || 0, sx: opts.sx, sy: opts.sy };
-  if (opts.head && drawSprite(ctx, charSprite(look, pose, true), x, y, { ...o, fit: r * HEAD_FIT })) return true;
-  return drawSprite(ctx, charSprite(look, pose), x, y, { ...o, h: r * CHAR_H });
+  // 원본이 왼쪽을 보는 포즈는 좌우 반전 → 모두 오른쪽을 본다 (반전하면 회전 방향도 거울상)
+  const draw = (def, size) => drawSprite(ctx, def, x, y, {
+    anchor: 'center', angle: def.faceLeft ? -ang : ang, flip: def.faceLeft, t: opts.time || 0, phase: opts.phase || 0, sx: opts.sx, sy: opts.sy, ...size,
+  });
+  if (opts.head && draw(charSprite(look, pose, true), { fit: r * HEAD_FIT })) return true;
+  return draw(charSprite(look, pose), { h: r * CHAR_H });
 }
 
 // 캔버스 상자 안에 꽉 차게 (메뉴 · 스킨 카드 · 뽑기 연출)

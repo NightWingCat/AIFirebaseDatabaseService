@@ -5,19 +5,19 @@
 // 이름/색은 IP 가이드에 맞춰 여기서만 바꾸면 된다
 export const CHARACTERS = [
   {
-    id: 'lobi', name: '로비', type: '돌진/관통', skill: '돌진', skillDesc: '진행 방향으로 1.8배 가속하며 블록을 뚫고 지나간다',
+    id: 'lobi', name: '로비', type: '돌진/관통', skill: '돌진', skillDesc: '[자동] 앞길에 목표가 보이면 1.8배 가속하며 블록을 뚫고 지나간다',
     color: '#FFC928', belly: '#FFF1B8', spike: '#E39B00', radius: 24, mass: 1.0, air: 0.004,
   },
   {
-    id: 'coco', name: '코코', type: '분열/확산', skill: '3갈래 분열', skillDesc: '작은 코코 3명으로 나뉘어 퍼진다',
+    id: 'coco', name: '코코', type: '분열/확산', skill: '3갈래 분열', skillDesc: '[자동] 꼭대기를 지나 적당한 높이로 내려오면 작은 코코 3명이 부채꼴로 나뉘어 떨어진다',
     color: '#FF8FA8', belly: '#FFE4EC', spike: '#E0557F', radius: 23, mass: 0.9, air: 0.004,
   },
   {
-    id: 'papa', name: '아빠', type: '폭발/충격파', skill: '쿵!', skillDesc: '그 자리에서 광역 폭발 — 주변을 날려 버린다',
+    id: 'papa', name: '아빠', type: '폭발/충격파', skill: '쿵!', skillDesc: '[자동] 처음 부딪히는 순간 광역 폭발 — 주변을 날려 버린다',
     color: '#F2B92B', belly: '#FFF3C4', spike: '#7A4B2A', radius: 28, mass: 1.6, air: 0.005,
   },
   {
-    id: 'mama', name: '엄마', type: '가속/부스터', skill: '부스터 돌격', skillDesc: '포인터 방향으로 방향을 틀어 2.2배 돌격한다',
+    id: 'mama', name: '엄마', type: '가속/부스터', skill: '부스터 돌격', skillDesc: '[자동] 떨어지기 시작하면 가장 가까운 외계인에게 2.2배 부스터 돌격',
     color: '#F27D9B', belly: '#FFE1EA', spike: '#C2456A', radius: 24, mass: 1.0, air: 0.002,
   },
 ];
@@ -87,10 +87,18 @@ export const RIG_HEAD = {
   lobi_vamp: ['lb_head'], coco_vamp: ['cc_head_1'], bob_vamp: ['bb_head_1'], donna_vamp: ['dnn_head_1'],
   bob_home: ['bb_head_1'], donna_home: ['dnn_head_1'],
 };
-// 스킨 + 포즈 → 스프라이트 정의 (head: 머리만)
+// 원본 애니메이션이 왼쪽을 보는 리그·포즈 (머리 뼈 기준: 머리카락 → 코·입 방향으로 판별, 눈으로 확인)
+// 게임에서는 캐릭터가 항상 오른쪽(목표)을 보도록 이 포즈들은 좌우를 뒤집어 그린다
+export const RIG_FACE_LEFT = {
+  coco_space: ['fly'],
+  lobi_vamp: ['idle', 'happy'], coco_vamp: ['idle', 'happy', 'fly'], bob_vamp: ['idle', 'happy'], donna_vamp: ['idle', 'happy'],
+  bob_home: ['idle'], donna_home: ['idle'],
+};
+// 스킨 + 포즈 → 스프라이트 정의 (head: 머리만). faceLeft = 원본이 왼쪽을 봄
 export function charSprite(look, pose = 'idle', head = false) {
   const P = RIG_POSES[look.rig] || POSE_SPACE;
-  const d = { rig: look.rig, skins: look.skins, anim: P[pose] || P.idle, frames: pose === 'fly' ? 6 : 8, res: head ? 160 : 220 };
+  const key = P[pose] ? pose : 'idle';
+  const d = { rig: look.rig, skins: look.skins, anim: P[key], frames: pose === 'fly' ? 6 : 8, res: head ? 160 : 220, faceLeft: !!RIG_FACE_LEFT[look.rig]?.includes(key) };
   if (head && RIG_HEAD[look.rig]) d.only = RIG_HEAD[look.rig];
   return d;
 }
@@ -144,7 +152,7 @@ export const CARDS = [
   { id: 'skill_power',  group: 'growth', name: '스킬 숙련',      desc: '스킬 위력 +25%',                 icon: '✨', apply: (m) => { m.skill += 0.25; } },
   { id: 'pierce',       group: 'growth', name: '관통탄',         desc: '모든 캐릭터 관통 +1',            icon: '🗡️', apply: (m) => { m.pierce += 1; } },
   { id: 'sling_power',  group: 'growth', name: '강한 고무줄',    desc: '발사 속도 +10%',                 icon: '🪃', apply: (m) => { m.speed += 0.10; } },
-  { id: 'double_skill', group: 'growth', name: '연속 스킬',      desc: '스킬을 한 번 더 쓸 수 있다',      icon: '🔁', rare: true, apply: (m) => { m.skillUses += 1; } },
+  { id: 'double_skill', group: 'growth', name: '연속 스킬',      desc: '스킬이 한 번 더 자동 발동',      icon: '🔁', rare: true, apply: (m) => { m.skillUses += 1; } },
   { id: 'coco_split',   group: 'growth', name: '코코: 더 많이!',  desc: '코코 분열 +2발',                 icon: '🎀', char: 'coco', apply: (m) => { m.cocoSplit += 2; } },
   { id: 'papa_blast',   group: 'growth', name: '아빠: 더 크게 쿵!', desc: '아빠 폭발 반경 +30%',           icon: '💥', char: 'papa', apply: (m) => { m.papaBlast += 0.3; } },
   { id: 'lobi_dash',    group: 'growth', name: '로비: 끝까지 돌진', desc: '로비 돌진 시간 +50%',           icon: '⚡', char: 'lobi', apply: (m) => { m.lobiDash += 0.5; } },
