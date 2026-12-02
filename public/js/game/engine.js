@@ -20,6 +20,8 @@ import { MAX_PULL, LAUNCH_SPEED, MAX_SPEED, applyGravity, wallContact, reflect, 
 export { drawCocobiFit };
 
 const VIEW_H = 900;          // 기본 줌에서 화면 높이에 들어오는 월드 높이
+const IL_HOLD = 1100;        // 여러 행성 중 하나가 터진 뒤 그 자리에 머무는 시간 (게임 ms — 앞부분은 슬로모션)
+const IL_FOCUS = 2100;       // 이어서 남은 행성을 비추는 시간
 const QUEUE_SHOW = 5;
 const AUTO_MIN_AGE = 260;
 const AUTO_COOLDOWN = 700;
@@ -93,6 +95,7 @@ export class Game {
     this.pull = null;
     this._preview = null;
     this._flash = 0; this._shake = 0; this._hitstop = 0; this._slowUntil = 0; this._starChain = 0; this._starAt = 0;
+    this._interlude = null; this._panBack = 0;
     this._warmSprites();
     // 인트로: 목표 행성까지 한눈에 보여 주고 → 새총 쪽으로 돌아온다
     this.introUntil = this.time + 1900;
@@ -405,7 +408,9 @@ export class Game {
     const last = this.planets.every((q) => q.exploding), nDone = this.planets.filter((q) => q.exploding).length;
     if (last) this._enter('clearing');
     this._hitstop = 6;
-    this._slowUntil = this.time + (last ? 620 : 380);
+    this._slowUntil = this.time + (last ? 620 : 520);
+    // 행성이 여럿이면: 폭발 여운 → 남은 행성 비추기 → 새총으로 천천히 돌아오기 (_updateCamera · _updateState)
+    if (!last) this._interlude = { pl, t0: this.time, focusAt: 0 };
     this._flash = last ? 1 : 0.6;
     this._shake = last ? 40 : 26;
     sfx('planet_boom', { vol: 1 }); sfx('magma_boom', { vol: 0.9 });
@@ -1081,6 +1086,21 @@ export class Game {
     if (this.state === 'flying') {
       if (this.projectiles.every((p) => p.dead)) this._enter('settling');
     } else if (this.state === 'settling') {
+      const il = this._interlude;
+      if (il && !il.focusAt && this.time - il.t0 >= IL_HOLD) {
+        // 여운이 끝나면 남은 행성으로 카메라를 옮기고 한 번 짚어 준다
+        il.focusAt = this.time;
+        const rest = this.planets.filter((q) => !q.gone);
+        for (const q of rest) {
+          this._later(IL_FOCUS * 0.3, () => {
+            this._text(q.x, q.y - q.R - 70, rest.length > 1 ? `남은 행성 ${rest.length}개!` : '남은 행성 하나!', '#FFE45C', 44, 110);
+            this.particles.push({ type: 'ring', x: q.x, y: q.y, r: q.R * 1.05, maxR: q.R * 1.5, rk: 0.06, lw: 10, life: 40, max: 40, color: '#FFE45C' });
+            sfx('pop', { vol: 0.5 });
+          });
+        }
+      }
+      if (il && (!il.focusAt || this.time - il.focusAt < IL_FOCUS)) return;
+      if (il) { this._interlude = null; this._panBack = this.time + 1500; }
       if (this.stateTime > 900) {
         this.stats.bestMultiKill = Math.max(this.stats.bestMultiKill, this.shotKills);
         if (this.shotsLeft > 0) {
@@ -1266,7 +1286,17 @@ export class Game {
     if (!this.stage) return;
     const st = this.state;
     let tgt, k = 0.07;
-    if (st === 'aiming') {
+    const il = this._interlude, ilt = il ? this.time - il.t0 : 0;
+    if (il && (st === 'flying' || st === 'settling') && ilt < IL_HOLD) {
+      // ① 부서진 행성에 머물며 여운 (파편 · 날아가는 적이 보이게 조금 넓게)
+      tgt = this._frame(this._planetBox(2.3, il.pl), 40); k = 0.05;
+    } else if (il && st === 'settling' && il.focusAt) {
+      // ② 남은 행성을 비춘다
+      tgt = this._frame(this._planetBox(1.6), 60); k = 0.06;
+    } else if (st === 'aiming' && !this._preview && this.time < this._panBack) {
+      // ③ 새총 쪽으로 천천히 카메라 워킹
+      tgt = this._frame(this._slingBox(), 20); k = 0.035;
+    } else if (st === 'aiming') {
       if (this._preview) { tgt = this._frame(this._union(this._slingBox(), this._preview.box, this._planetBox(), this._wallBox()), 50); k = 0.09; }
       else if (this.time < this.introUntil) { tgt = this._frame(this._union(this._slingBox(), this._planetBox(1.4), this._wallBox()), 40); k = 0.05; }
       else tgt = this._frame(this._slingBox(), 20);

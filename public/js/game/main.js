@@ -36,7 +36,7 @@ const isAdmin = await checkAdmin();
 let run = null;         // 진행 중인 런
 let currentLoadout = null;
 let selectedChar = 'lobi';
-let buffsFor = null;     // 오른쪽 아래 카드 현황이 지금 보여 주는 캐릭터
+let buffsFor = null;     // 왼쪽 아래(새총 곁) 카드 현황이 지금 보여 주는 캐릭터
 let familyRaf = 0, gachaRaf = 0; // 메뉴 가족 / 뽑기 연출 애니메이션
 let D = mergeDifficulty(null);
 let firstConfig = true;
@@ -509,7 +509,7 @@ const BUFF_STATS = [
   ['skill', '스킬 위력', (v) => `${Math.round(v * 100)}%`],
   ['skillUses', '스킬 횟수', (v) => `${NUM(v)}회`, 1],
   ['pierce', '관통', (v) => `${NUM(v)}`],
-  ['shockwave', '충격파', (v) => `Lv.${NUM(v)}`],
+  ['shockwave', '충격파', (v) => `${NUM(v)}단계`],
   ['extraShots', '발사', (v) => `${NUM(v)}발`],
   ['cocoSplit', '분열', (v) => `${NUM(v)}발`],
   ['papaBlast', '폭발 반경', (v) => `${Math.round(v * 100)}%`],
@@ -529,23 +529,41 @@ function renderBuffs(charId) {
     if (!c || (who ? who !== charId : !c.global && c.char && c.char !== charId)) continue;
     counts.set(id, (counts.get(id) || 0) + 1);
   }
-  const m = charMods(run.mods, charId);
-  const lines = BUFF_STATS.map(([k, label, f, base = 0]) => ({ label, v: (m[k] || 0) - base, f })).filter((x) => Math.abs(x.v) > 1e-6);
-  const up = lines.filter((x) => x.v > 0).length, down = lines.filter((x) => x.v < 0).length;
   const n = [...counts.values()].reduce((a, b) => a + b, 0);
+  // 카드마다 k장 겹친 합계 효과 (같은 카드는 한 장만 — ×k 배지)
+  const cards = [...counts].map(([id, k]) => ({ id, k, c: CARD[id], fx: cardEffect(id, k) }));
+  const up = cards.filter((x) => x.fx.some((f) => f.v > 0)).length, down = cards.filter((x) => x.fx.some((f) => f.v < 0)).length;
   box.innerHTML = `
     <div class="bf-head"><b>${ch?.name || charId}</b> 장전 · 카드 ${n}장
       ${up ? `<span class="bf-tag up">▲ 버프 ${up}</span>` : ''}${down ? `<span class="bf-tag down">▼ 디버프 ${down}</span>` : ''}</div>
-    ${n ? `<div class="bf-cards">${[...counts].map(([id, k]) => `<span class="bf-card ${CARD[id].group}" title="${CARD[id].desc}"><i>${cardIcon(id)}</i>${CARD[id].name}${CARD[id].global ? '<em>모두</em>' : ''}${k > 1 ? `<b>×${k}</b>` : ''}</span>`).join('')}</div>` : '<div class="bf-none">아직 받은 카드가 없어요</div>'}
-    ${lines.length ? `<div class="bf-total">${lines.map((x) => `<span class="${x.v > 0 ? 'up' : 'down'}">${x.v > 0 ? '▲' : '▼'} ${x.label} ${x.v > 0 ? '+' : '−'}${x.f(Math.abs(x.v))}</span>`).join('')}</div>` : ''}`;
+    ${n ? `<div class="bf-cards">${cards.map(({ id, k, c, fx }) => `
+      <div class="mcard ${c.group}${c.rare ? ' rare' : ''}${fx.some((f) => f.v < 0) ? ' debuff' : ''}" title="${c.name} — ${c.desc}">
+        <span class="mic">${cardIcon(id)}</span>
+        <div class="mart"><canvas width="220" height="150" data-id="${id}"></canvas>${c.global ? '<span class="mall">모두</span>' : ''}</div>
+        <b>${c.name}</b>
+        ${fx.map((f) => `<em class="${f.v > 0 ? 'up' : 'down'}">${f.v > 0 ? '▲' : '▼'} ${f.label} ${f.v > 0 ? '+' : '−'}${f.f(Math.abs(f.v))}</em>`).join('')}
+        ${k > 1 ? `<span class="mx">×${k}</span>` : ''}
+      </div>`).join('')}</div>` : '<div class="bf-none">아직 받은 카드가 없어요</div>'}`;
+  if (ch) box.style.setProperty('--cc', ch.color);
+  // 썸네일은 한 장면만 (플레이 중 계속 그리지 않게) — 스킨 이미지가 늦게 오면 한두 번 더
+  const lookOf = (id) => SKIN[pl.equipped[id]] || SKIN[`${id}_normal`];
+  const family = CHARACTERS.map((cc) => lookOf(cc.id));
+  const paint = () => { for (const cv of box.querySelectorAll('canvas')) { const id = cv.dataset.id; drawCardArt(cv.getContext('2d'), cv.width, cv.height, id, CARD[id].global ? null : lookOf(charId), family, 1700); } };
+  paint(); setTimeout(paint, 300); setTimeout(paint, 1200);
   box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+}
+// 카드 id 를 k 장 겹쳤을 때의 합계 효과 줄 (BUFF_STATS 기준, 음수면 디버프)
+function cardEffect(id, k) {
+  const m0 = freshMods(), m = freshMods();
+  for (let i = 0; i < k; i++) CARD[id].apply(m);
+  return BUFF_STATS.map(([key, label, f]) => ({ label, f, v: (m[key] || 0) - (m0[key] || 0) })).filter((x) => Math.abs(x.v) > 1e-6);
 }
 
 function onHud(h) {
   if (!run) return;
   // 줄 선 순서대로 다음 타자가 올라타면 아래 선택 버튼도 따라간다
   if (h.charId && h.charId !== selectedChar) { selectedChar = h.charId; markPicker(); }
-  // 오른쪽 아래: 지금 장전된 캐릭터가 받은 카드 · 합계 버프 (다음 타자가 올라타면 바뀐다)
+  // 왼쪽 아래(새총 곁): 지금 장전된 캐릭터가 받은 카드 · 합계 버프 (다음 타자가 올라타면 바뀐다)
   if (h.state === 'aiming' && h.charId && h.charId !== buffsFor) renderBuffs(h.charId);
   $('hud-aliens').textContent = h.aliensLeft;
   $('hud-score').textContent = fmt(run.score + h.score);
