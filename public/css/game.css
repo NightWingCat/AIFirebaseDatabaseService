@@ -307,3 +307,17 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 .ru-row.passed { animation: ruDrop .9s ease .35s backwards; }
 @keyframes ruDrop { from { transform: translateY(-34px); } }
 .ru-foot { margin-top: 8px; font-size: 12px; font-weight: 700; color: rgba(255, 255, 255, .8); text-align: center; }
+
+/* 새총 곁 패널: 장착 스킨 효과 (노말 제외) */
+.bf-skin { --gc: #4AACFF; display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 4px; padding: 7px 8px; border-radius: 12px;
+  background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 2px var(--gc); }
+.bf-skin canvas { flex: none; width: 48px; height: 48px; border-radius: 10px; background: radial-gradient(circle at 50% 60%, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04)); }
+.bs-body { min-width: 0; display: grid; gap: 3px; }
+.bs-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.bs-top b { font-size: 12.5px; color: #fff; }
+.bs-grade { font-size: 10px; font-weight: 900; color: #fff; background: var(--gc); padding: 1px 6px; border-radius: 999px; }
+.bs-lv { font-family: Nunito, sans-serif; font-size: 11px; font-weight: 900; color: #FFE45C; }
+.bs-fx { display: flex; gap: 4px; font-size: 11px; line-height: 1.3; color: rgba(255, 255, 255, .88); }
+.bs-fx i { font-style: normal; flex: none; }
+.bs-fx b { color: #FFE45C; }
+.bs-stat { font-size: 10.5px; font-weight: 800; color: #8FF0A8; }

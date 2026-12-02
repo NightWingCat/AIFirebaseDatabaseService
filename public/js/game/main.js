@@ -575,6 +575,7 @@ function renderBuffs(charId) {
   box.innerHTML = `
     <div class="bf-head"><b>${ch?.name || charId}</b> 장전 · 카드 ${n}장
       ${up ? `<span class="bf-tag up">▲ 버프 ${up}</span>` : ''}${down ? `<span class="bf-tag down">▼ 디버프 ${down}</span>` : ''}</div>
+    ${skinBlock(charId)}
     ${n ? `<div class="bf-cards">${cards.map(({ id, k, c, fx }) => `
       <div class="mcard ${c.group}${c.rare ? ' rare' : ''}${fx.some((f) => f.v < 0) ? ' debuff' : ''}" title="${c.name} — ${c.desc}">
         <span class="mic">${cardIcon(id)}</span>
@@ -587,10 +588,31 @@ function renderBuffs(charId) {
   // 썸네일은 한 장면만 (플레이 중 계속 그리지 않게) — 스킨 이미지가 늦게 오면 한두 번 더
   const lookOf = (id) => SKIN[pl.equipped[id]] || SKIN[`${id}_normal`];
   const family = CHARACTERS.map((cc) => lookOf(cc.id));
-  const paint = () => { for (const cv of box.querySelectorAll('canvas')) { const id = cv.dataset.id; drawCardArt(cv.getContext('2d'), cv.width, cv.height, id, CARD[id].global ? null : lookOf(charId), family, 1700); } };
+  const paint = () => { for (const cv of box.querySelectorAll('.mart canvas')) { const id = cv.dataset.id; drawCardArt(cv.getContext('2d'), cv.width, cv.height, id, CARD[id].global ? null : lookOf(charId), family, 1700); } };
+  const sc = box.querySelector('.bf-skin canvas');
+  const paintSkin = () => { if (!sc) return; const c2 = sc.getContext('2d'); c2.clearRect(0, 0, sc.width, sc.height); drawCocobiFit(c2, SKIN[sc.dataset.skin], sc.width, sc.height, { time: 400 }); };
   paint(); setTimeout(paint, 300); setTimeout(paint, 1200);
+  paintSkin(); setTimeout(paintSkin, 300); setTimeout(paintSkin, 1200);
   box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
   bfSize = null; bfAt = ''; // 내용이 바뀌면 크기를 다시 재서 자리 잡기
+}
+// 장착 스킨 효과 (노말 = 기본 의상은 효과가 없어 안 띄운다) — 자동 효과 + 등급 능력치
+function skinBlock(charId) {
+  const sk = currentLoadout?.skins?.[charId] || { skinId: pl.equipped[charId], level: pl.skins[pl.equipped[charId]]?.level || 1 };
+  const s = SKIN[sk.skinId];
+  if (!s || s.grade === 'normal') return '';
+  const g = GRADE[s.grade], st = skinStats(s.id, sk.level), lines = skinFxLines(s.id, sk.level);
+  const pct = (v) => `+${Math.round(v * 100)}%`;
+  const stats = [['공격력', st.atk, pct], ['치명타', st.crit, pct], ['치명 배율', st.critMult, (v) => `+${v.toFixed(1)}`], ['스킬', st.skill, pct], ['크기', st.scale, pct]]
+    .filter(([, v]) => v > 1e-6).map(([k, v, f]) => `${k} ${f(v)}`);
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<div class="bf-skin" style="--gc:${g.color}">
+    <canvas width="96" height="96" data-skin="${s.id}"></canvas>
+    <div class="bs-body">
+      <div class="bs-top"><span class="bs-grade">${g.name}</span><b>${esc(s.name)}</b><span class="bs-lv">Lv.${sk.level}</span></div>
+      ${lines.map((f) => `<div class="bs-fx"><i>${f.icon}</i><span><b>${esc(f.name)}</b> ${esc(f.desc)}</span></div>`).join('')}
+      ${stats.length ? `<div class="bs-stat">${stats.join(' · ')}</div>` : ''}
+    </div></div>`;
 }
 // 카드 현황 패널은 새총 발밑 오른쪽(⟳ 교체 버튼 옆)을 따라다닌다 — 화면 가장자리에선 16px 여백을 두고 멈춤
 let bfSize = null, bfAt = '';
