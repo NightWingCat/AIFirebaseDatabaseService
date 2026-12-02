@@ -10,6 +10,8 @@ const SFX_VOL = {
   boss_hit: 0.65, boss_angry: 0.7, boss_die: 0.8, boss_warn: 0.6, skill_lobi: 0.7, skill_coco: 0.7, skill_papa: 0.8, skill_mama: 0.7,
   clear: 0.8, firework: 0.55, fail: 0.7, card: 0.6, click: 0.45, select: 0.5, coin: 0.6, gacha_roll: 0.6, gacha_get: 0.75,
   upgrade: 0.7, crit: 0.55, intro: 0.55,
+  star: 0.45, magnet: 0.7, magnet_pull: 0.55, boost: 0.75, grow: 0.7, bomb_get: 0.7, meteor_boom: 0.6,
+  planet_hit: 0.8, planet_crack: 0.5, planet_boom: 0.95, magma_boom: 0.85, zoom: 0.5, space_wind: 0.5,
 };
 const COOLDOWN = 70;      // 같은 효과음 최소 간격(ms)
 const MAX_VOICES = 10;

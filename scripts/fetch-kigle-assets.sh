@@ -18,7 +18,7 @@ case "$OUT" in
   *) echo "중단: 예상하지 못한 출력 경로 ($OUT)"; exit 1 ;;
 esac
 P29="$K/29_코코비_우주_경찰"; P20="$K/20_코코비_공룡"; P56="$K/56_코코비_뱀파이어"; P57="$K/57_코코비_습관_2"
-rm -rf "$OUT"; mkdir -p "$OUT"/{spine,bg,sfx,bgm,ui}
+rm -rf "$OUT"; mkdir -p "$OUT"/{spine,bg,sfx,bgm,ui,space}
 
 # 스파인: <대상 폴더> <원본 경로(확장자 제외)>  — 아틀라스 페이지 png 까지 함께 복사
 spine() {
@@ -54,6 +54,20 @@ cp "$P29/game05_rocket/02_cutscene/back.jpg"       "$OUT/bg/ch4.jpg"
 cp "$P29/game04_trash/01_trash/back_3.jpg"         "$OUT/bg/ch5.jpg"
 cp "$P29/game05_rocket/01_rocket/back_0.jpg"       "$OUT/bg/ch6.jpg"
 cp "$P29/02_home/back.jpg"                         "$OUT/bg/menu.jpg"
+
+# 우주: 행성 표면 텍스처(띠 이미지 → 원 안에서 굴림) · 아이템 · 운석 · 발사대 (우주 경찰 29)
+SD="$P29/spine/common03_dispatch"; SI="$P29/spine/03_intro"; SR="$P29/spine/game05_rocket/01_rocket"; SC="$P29/spine/00_common"
+for f in earth_body jupiter_body mars_body mercury_body neptune_body saturn_body uranus_body venus_body; do cp "$SD/$f.png" "$OUT/space/${f%_body}.png"; done
+cp "$SD/saturn_ring_back.png" "$OUT/space/saturn_ring_back.png"; cp "$SD/saturn_ring_front.png" "$OUT/space/saturn_ring_front.png"
+sips -Z 512 "$SD/sun.png" --out "$OUT/space/sun.png" >/dev/null
+cp "$SD/star_planet.png" "$OUT/space/item_star.png"; cp "$SD/stars_0_0.png" "$OUT/space/sparkle_0.png"; cp "$SD/stars_1_0.png" "$OUT/space/sparkle_1.png"
+cp "$SI/color_planet.png" "$OUT/space/item_grow.png"; cp "$SI/comet_booster.png" "$OUT/space/booster_flame.png"
+cp "$P29/game05_rocket/01_rocket/rocket_big_bomb.png" "$OUT/space/item_bomb.png"
+cp "$SC/fire_0_0.png" "$OUT/space/fire.png"; cp "$SC/fire_3.png" "$OUT/space/fire_cone.png"
+cp "$SR/meteor_l_0.png" "$OUT/space/meteor_l.png"; cp "$SR/meteor_m.png" "$OUT/space/meteor_m.png"; cp "$SR/meteor_s.png" "$OUT/space/meteor_s.png"
+for i in 0 1 2 3 4; do cp "$SR/meteor_l_broken_$i.png" "$OUT/space/chunk_$i.png"; done
+cp "$SI/launching_pad_body_0.png" "$OUT/space/launch_pad.png"
+cp "$P29/game05_rocket/01_rocket/rocket_back_meteor_0.png" "$OUT/space/back_meteor_0.png"; cp "$P29/game05_rocket/01_rocket/rocket_back_meteor_1.png" "$OUT/space/back_meteor_1.png"
 
 # BGM
 B29="$P29/sound/Bgm"; B20="$P20/sound/Bgm"
@@ -104,6 +118,19 @@ sfx gacha_get   "$E29/eff_hidden_medal.mp3"
 sfx upgrade     "$E20/eff_dino_upgrade_01.mp3"
 sfx crit        "$E29/eff_item_hammer_01.mp3"
 sfx intro       "$E29/eff_intro_warn.mp3"
+sfx star        "$E29/eff_get_star.mp3"
+sfx magnet      "$E29/eff_item_manet_01.mp3"
+sfx magnet_pull "$E29/eff_magnet_pull_01.mp3"
+sfx boost       "$E29/eff_item_missile.mp3"
+sfx grow        "$E20/eff_dino_grown.mp3"
+sfx bomb_get    "$E29/eff_boom_equip.mp3"
+sfx meteor_boom "$E29/eff_meteor_boom_01.mp3"
+sfx planet_hit  "$E29/eff_meteor_boom_02.mp3"
+sfx planet_crack "$E29/eff_rock_crash.mp3"
+sfx planet_boom "$E29/eff_blackhole_boom.mp3"
+sfx magma_boom  "$E20/eff_magma_boom.mp3"
+sfx zoom        "$E29/eff_game_zoom.mp3"
+sfx space_wind  "$E29/eff_space_wind.mp3"
 
 # UI: 훈장
 for i in 00 01 02 03 04 05 06 07 08 09 10 11; do sips -Z 192 "$P29/00_common/medal_$i.png" --out "$OUT/ui/medal_$i.png" >/dev/null; done
