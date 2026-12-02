@@ -26,3 +26,17 @@ export const fetchRankings = async () => [];
 export const fetchDaily = async () => [];
 export const createSlackLinkCode = async () => '123456';
 export const shareToSlack = async () => false;
+// 중간 저장 · 이어하기 — localStorage 로 흉내 (새로고침 후 이어하기 확인용)
+const RK = 'mock.run';
+export const saveRunState = async (p, r) => { localStorage.setItem(RK, JSON.stringify({ ...r, mods: undefined })); };
+export const loadRunState = async () => { try { return JSON.parse(localStorage.getItem(RK)); } catch { return null; } };
+export const clearRunState = async () => { localStorage.removeItem(RK); };
+let mockRank = 14;
+export async function checkpointRun(p, r) {
+  localStorage.setItem(RK, JSON.stringify({ ...r, mods: undefined, syncedKills: r.kills }));
+  r.syncedKills = r.kills;
+  const before = mockRank; mockRank = Math.max(1, mockRank - 3);
+  window.__checkpoints = (window.__checkpoints || 0) + 1;
+  return { before, after: mockRank, score: Math.round(r.score), above: mockRank > 1 ? { name: '바다수호대', score: Math.round(r.score) + 1800 } : null,
+    below: { name: '코코팬', score: Math.max(0, Math.round(r.score) - 900) }, stageBefore: 7, stageAfter: Math.max(7, r.stage) };
+}

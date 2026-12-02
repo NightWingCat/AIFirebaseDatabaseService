@@ -67,6 +67,17 @@ service cloud.firestore {
           && intIn(d().level, 1, 5);
         allow delete: if isAdmin();
       }
+      // 진행 중인 런 (이어하기) — 본인만 읽고 쓴다. 게임오버·포기 시 지움
+      match /run/{docId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && hasGoogle() && docId == 'current'
+          && onlyKeys(['v', 'seed', 'stage', 'score', 'kills', 'gold', 'cards', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage', 'savedAt'])
+          && d().seed is int && intIn(d().stage, 1, 9999) && intIn(d().score, 0, 1000000000)
+          && intIn(d().kills, 0, 1000000) && intIn(d().gold, 0, 10000000)
+          && d().cards is list && d().cards.size() <= 1000
+          && intIn(d().syncedKills, 0, 1000000) && intIn(d().prevBestStage, 0, 9999)
+          && d().startedAt is int && d().savedAt == request.time;
+      }
       match /achievements/{achId} {
         allow read: if isAdmin() || isOwner(uid);
         allow create: if isOwner(uid) && hasGoogle()

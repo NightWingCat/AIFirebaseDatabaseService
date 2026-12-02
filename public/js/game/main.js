@@ -14,6 +14,7 @@ import {
 } from './data.js';
 import {
   watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchDaily, createSlackLinkCode, shareToSlack, skinCount,
+  checkpointRun, saveRunState, loadRunState, clearRunState,
 } from './db.js';
 
 const $ = (id) => document.getElementById(id);
@@ -59,12 +60,16 @@ const [pl] = await Promise.all([
   Promise.race([preloadRigs(RIGS), new Promise((r) => setTimeout(r, 15000))]),
 ]);
 
+// 게임오버 없이 나갔던 런이 있으면 마지막 스테이지부터 이어서 (카드·점수·골드 그대로)
+const savedRun = await loadRunState(pl);
+
 const game = new Game($('stage'), { onHud, onStageEnd, onSling: placeBuffs });
 window.__game = game;
 
 $('m-admin').hidden = !isAdmin;
 buildPicker();
 idleScene();
+if (savedRun) run = restoreRun(savedRun); // 배경 장면을 깐 다음에 (런이 있으면 HUD 갱신이 카드 현황을 그리려 한다)
 refreshMenu();
 showMenu();
 $('loading').hidden = true;
@@ -110,6 +115,7 @@ function refreshMenu() {
   $('menu-gold').textContent = fmt(pl.gold);
   $('hud-gold').textContent = fmt(pl.gold);
   $('m-resume').hidden = !run;
+  $('m-resume').textContent = run?.restored ? `▶ 이어하기 — STAGE ${run.stage}부터 (카드 ${run.cards.length}장)` : '▶ 이어서 하기';
   $('m-quit').hidden = !run;
   $('m-start').textContent = run ? '🚀 새로 출격 (현재 런 포기)' : '🚀 출격 (1스테이지부터)';
 }
@@ -124,10 +130,15 @@ function idleScene() {
 
 $('m-start').onclick = () => {
   if (run && !run.practice && !confirmQuit()) return;
+  if (run && !run.practice) settleQuietly(run); // 포기한 런도 기록은 정산
   run = newRun(randomSeed(), false);
+  saveRunState(pl, run).catch((e) => console.warn('[run] 저장 실패', e.code || e.message));
   playStage();
 };
-$('m-resume').onclick = () => { hideAll(); game.paused = false; };
+$('m-resume').onclick = () => {
+  if (run?.restored) { run.restored = false; playStage(); return; } // 다시 접속해서 이어하기
+  hideAll(); game.paused = false;
+};
 $('m-quit').onclick = () => { if (run) endRun('quit'); };
 $('btn-pause').onclick = () => { game.paused = true; refreshMenu(); showMenu(); };
 $('m-logout').onclick = () => logout();
@@ -160,8 +171,29 @@ const confirmQuit = () => true; // 런 도중 새 출격 = 현재 런 포기 (�
 function newRun(seed, practice) {
   return {
     seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], mods: freshMods(), stars: 0, bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
-    startedAt: Date.now(), practice,
+    startedAt: Date.now(), practice, syncedKills: 0, prevBestStage: pl.stats.bestStage,
   };
+}
+// 저장해 둔 런 → 카드를 순서대로 다시 적용해 강화 상태까지 되살린다
+function restoreRun(d) {
+  const r = newRun(d.seed, false);
+  for (const k of ['stage', 'score', 'kills', 'gold', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage']) if (d[k] != null) r[k] = d[k];
+  for (const e of d.cards || []) {
+    const [id, ch] = e.split('@');
+    if (!CARD[id]) continue;
+    applyCard(r.mods, id, ch || null);
+    r.cards.push(e);
+  }
+  r.restored = true; // 아직 스테이지를 깔지 않았다 — [이어하기]로 시작
+  return r;
+}
+const runSummary = (r, result) => ({
+  seed: r.seed, stageReached: r.stage, score: r.score, kills: r.kills, goldEarned: r.gold, cards: r.cards, result,
+  startedAt: r.startedAt, bossKills: r.bossKills, bestMultiKill: r.bestMultiKill, lastShotClears: r.lastShotClears,
+  syncedKills: r.syncedKills, prevBestStage: r.prevBestStage,
+});
+function settleQuietly(r) {
+  settleRun(pl, runSummary(r, 'quit')).then(refreshMenu).catch((e) => { console.warn('[run] 정산 실패', e.code || e.message); clearRunState(pl); });
 }
 
 function equippedSkins() {
@@ -318,7 +350,12 @@ function showCards(bonus, gold, res) {
     applyCard(run.mods, picked.c.id, picked.char);
     run.cards.push(picked.char ? `${picked.c.id}@${picked.char}` : picked.c.id);
     run.stage++;
-    cardGet(picked.el, () => fadeTo(() => playStage()));
+    // 게임오버 전이라도 랭킹 중간 저장 + 이어하기 저장 → 다음 스테이지가 깔리면 순위 변화를 보여 준다
+    const cp = run.practice ? null : checkpointRun(pl, run).catch((e) => { console.warn('[run] 중간 저장 실패', e.code || e.message); return null; });
+    cardGet(picked.el, () => fadeTo(() => {
+      playStage();
+      cp?.then((r) => r && setTimeout(() => showRankUp(r), 700));
+    }));
   };
   setTimeout(() => { box.classList.add('show'); sfx('card', { vol: 0.5 }); }, 350 + 3 * 420 + 250);
   $('mods-line').textContent = run.cards.length ? `보유 강화: ${modsSummary()}` : '';
@@ -416,10 +453,7 @@ async function endRun(result) {
   run = null;
   game.paused = true;
   setPlayUi(false);
-  const summary = {
-    seed: r.seed, stageReached: r.stage, score: r.score, kills: r.kills, goldEarned: r.gold, cards: r.cards, result,
-    startedAt: r.startedAt, bossKills: r.bossKills, bestMultiKill: r.bestMultiKill, lastShotClears: r.lastShotClears,
-  };
+  const summary = runSummary(r, result);
   $('res-title').textContent = result === 'quit' ? '수호대 후퇴' : `STAGE ${r.stage}에서 귀환`;
   $('res-stage').textContent = r.stage;
   $('res-score').textContent = fmt(r.score);
@@ -443,12 +477,17 @@ async function endRun(result) {
     refreshMenu();
   } catch (e) {
     console.error(e);
+    clearRunState(pl); // 끝난 런이 이어하기로 되살아나지 않게
     toast(`기록 저장 실패: ${e.code || e.message}`, 4000);
   }
 }
 let lastResult = null;
 
-$('res-retry').onclick = () => { run = newRun(randomSeed(), false); playStage(); };
+$('res-retry').onclick = () => {
+  run = newRun(randomSeed(), false);
+  saveRunState(pl, run).catch((e) => console.warn('[run] 저장 실패', e.code || e.message));
+  playStage();
+};
 $('res-menu').onclick = () => { idleScene(); refreshMenu(); showMenu(); playBgm('menu'); };
 $('res-share').onclick = async () => {
   if (!lastResult) return;
@@ -712,6 +751,56 @@ async function openRank(tab) {
       list.append(row);
     });
   } catch (e) { list.innerHTML = `<div class="empty">랭킹을 불러오지 못했어요 (${e.code || e.message})</div>`; }
+}
+
+// 카드 선택 직후 중간 저장된 순위 변화 — 위에서 내려오는 미니 리더보드
+let rankUpTimer = 0;
+function showRankUp(r) {
+  if (!run) return;
+  const host = $('app');
+  host.querySelector('.rankup')?.remove();
+  clearTimeout(rankUpTimer);
+  const up = r.before == null ? null : r.before - r.after; // null = 오늘 첫 진입
+  const el = document.createElement('div');
+  el.className = `rankup${up > 0 || up == null ? ' gain' : ''}`;
+  const medal = (n) => ['🥇', '🥈', '🥉'][n - 1] || `${n}`;
+  el.innerHTML = `<div class="ru-head">🏆 오늘 랭킹 <small>중간 저장됨</small></div>
+    <div class="ru-main"></div><div class="ru-board"></div><div class="ru-foot"></div>`;
+  const main = el.querySelector('.ru-main');
+  if (up == null) main.innerHTML = `<b class="ru-new">${r.after}위</b><em class="ru-delta">NEW</em><span class="ru-note">랭킹 진입!</span>`;
+  else if (up > 0) main.innerHTML = `<span class="ru-old">${r.before}위</span><span class="ru-arrow">→</span><b class="ru-new">${r.before}위</b><em class="ru-delta">▲${up}</em>`;
+  else main.innerHTML = `<b class="ru-new">${r.after}위</b><span class="ru-note">유지 중</span>`;
+  const board = el.querySelector('.ru-board');
+  const row = (no, name, score, cls) => {
+    const d = document.createElement('div'); d.className = `ru-row ${cls}`;
+    d.innerHTML = `<span class="no"></span><span class="nm"></span><span class="sc"></span>`;
+    d.querySelector('.no').textContent = medal(no); d.querySelector('.nm').textContent = name; d.querySelector('.sc').textContent = `${fmt(score)}점`;
+    board.append(d);
+  };
+  if (r.above) row(r.after - 1, r.above.name, r.above.score, 'above');
+  row(r.after, `${pl.name} (나)`, r.score, 'me');
+  if (r.below) row(r.after + 1, r.below.name, r.below.score, `below${up > 0 ? ' passed' : ''}`);
+  const foot = [];
+  if (r.stageAfter > r.stageBefore && r.stageBefore > 0) foot.push(`🎉 최고 스테이지 갱신 — STAGE ${r.stageAfter}`);
+  if (r.above) foot.push(`다음 목표: ${r.above.name} 님까지 ${fmt(r.above.score - r.score + 1)}점`);
+  else foot.push('오늘 1등 수호대! 👑');
+  el.querySelector('.ru-foot').textContent = foot.join(' · ');
+  host.append(el);
+  sfx('pop', { vol: 0.6 });
+  // 숫자가 또르륵 올라간다
+  if (up > 0) {
+    const n = el.querySelector('.ru-new'), t0 = performance.now(), dur = 900;
+    setTimeout(() => {
+      const tick = (now) => {
+        const k = Math.min(1, (now - t0 - 450) / dur);
+        if (k < 0) return requestAnimationFrame(tick);
+        n.textContent = `${Math.round(r.before - up * (1 - (1 - k) ** 3))}위`;
+        if (k < 1) requestAnimationFrame(tick); else { el.classList.add('done'); sfx('star', { vol: 0.7, rate: 1.25 }); }
+      };
+      requestAnimationFrame(tick);
+    }, 0);
+  } else if (up == null) setTimeout(() => sfx('star', { vol: 0.6, rate: 1.2 }), 500);
+  rankUpTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 500); }, up > 0 || up == null ? 4600 : 3200);
 }
 
 // ── 훈장 ─────────────────────────────────────────

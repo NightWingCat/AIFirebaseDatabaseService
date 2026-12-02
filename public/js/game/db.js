@@ -2,7 +2,7 @@
 import { db, auth } from '../auth.js';
 import {
   doc, getDoc, getDocs, setDoc, collection, query, orderBy, limit, onSnapshot,
-  writeBatch, serverTimestamp, Timestamp,
+  writeBatch, serverTimestamp, Timestamp, deleteDoc, where, getCountFromServer,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { mergeDifficulty } from './difficulty.js';
 import {
@@ -74,11 +74,12 @@ function playerDoc(pl) {
 // run: { seed, stageReached, score, kills, goldEarned, cards, result, startedAt(ms), bossKills, bestMultiKill, lastShotClears }
 // 반환: 새로 얻은 업적 id 목록
 export async function settleRun(pl, run) {
-  const prevBestStage = pl.stats.bestStage;
+  // 런 도중 중간 저장(checkpointRun)으로 이미 최고 기록·처치 수가 일부 반영됐을 수 있다
+  const prevBestStage = run.prevBestStage ?? pl.stats.bestStage;
   const s = pl.stats;
   s.bestStage = Math.max(s.bestStage, run.stageReached);
   s.bestScore = Math.max(s.bestScore, run.score);
-  s.totalKills += run.kills;
+  s.totalKills += Math.max(0, run.kills - (run.syncedKills || 0));
   s.totalRuns += 1;
   s.totalScore += run.score;
   pl.gold += run.goldEarned;
@@ -104,8 +105,82 @@ export async function settleRun(pl, run) {
   if (!dSnap.exists() || (dSnap.data().score || 0) < run.score) {
     b.set(dRef, { uid: pl.uid, name: pl.name, score: run.score, stage: run.stageReached, at: serverTimestamp() });
   }
+  b.delete(doc(db, 'players', pl.uid, 'run', 'current')); // 끝난 런은 이어하기 목록에서 지운다
   await b.commit();
   return { newAch, runId: runRef.id, prevBestStage };
+}
+
+// ── 런 중간 저장 (카드 선택 직후 · 런 시작) ─────────────────
+// 게임오버 전이라도 랭킹(최고 스테이지·최고 점수·처치 수·오늘의 점수)을 올리고,
+// 나갔다 들어와도 이어서 할 수 있게 런 상태를 남긴다.
+// 반환: { before, after, stageBefore, stageAfter } — 오늘 랭킹 순위 변화 (실패해도 게임은 계속)
+const RUN_KEYS = ['seed', 'stage', 'score', 'kills', 'gold', 'cards', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage'];
+export function runSnapshot(run) {
+  const o = { v: 1 };
+  for (const k of RUN_KEYS) o[k] = k === 'cards' ? [...run.cards] : Math.round(run[k] || 0);
+  return o;
+}
+
+export async function saveRunState(pl, run) {
+  await setDoc(doc(db, 'players', pl.uid, 'run', 'current'), { ...runSnapshot(run), savedAt: serverTimestamp() });
+}
+
+export async function loadRunState(pl) {
+  try {
+    const snap = await getDoc(doc(db, 'players', pl.uid, 'run', 'current'));
+    return snap.exists() ? snap.data() : null;
+  } catch (e) { console.warn('[db] 이어하기 정보 읽기 실패', e.code); return null; }
+}
+
+export async function clearRunState(pl) {
+  try { await deleteDoc(doc(db, 'players', pl.uid, 'run', 'current')); } catch (e) { console.warn('[db] 이어하기 정보 삭제 실패', e.code); }
+}
+
+const dailyRef = (uid) => doc(db, 'daily', kstDate(), 'scores', uid);
+async function dailyRank(score) {
+  const c = await getCountFromServer(query(collection(db, 'daily', kstDate(), 'scores'), where('score', '>', score)));
+  return c.data().count + 1;
+}
+// 내 바로 위 / 바로 아래 (오늘 점수)
+async function dailyNeighbors(score, uid) {
+  const col = collection(db, 'daily', kstDate(), 'scores');
+  const [up, down] = await Promise.all([
+    getDocs(query(col, where('score', '>', score), orderBy('score', 'asc'), limit(1))),
+    getDocs(query(col, where('score', '<', score), orderBy('score', 'desc'), limit(1))),
+  ]);
+  const pick = (s) => s.docs.map((d) => d.data()).find((r) => r.uid !== uid) || null;
+  return { above: pick(up), below: pick(down) };
+}
+
+export async function checkpointRun(pl, run) {
+  const s = pl.stats;
+  const dSnap = await getDoc(dailyRef(pl.uid)).catch(() => null);
+  const oldDaily = dSnap?.exists() ? dSnap.data().score || 0 : null;
+  const before = oldDaily == null ? null : await dailyRank(oldDaily);
+  const stageBefore = s.bestStage, scoreBefore = s.bestScore;
+
+  const backup = { ...s };
+  s.bestStage = Math.max(s.bestStage, run.stage);
+  s.bestScore = Math.max(s.bestScore, Math.round(run.score));
+  const dk = Math.max(0, run.kills - (run.syncedKills || 0));
+  s.totalKills += dk;
+
+  const b = writeBatch(db);
+  b.set(doc(db, 'players', pl.uid), playerDoc(pl), { merge: true });
+  b.set(doc(db, 'rankings', pl.uid), rankingDoc(pl));
+  const score = Math.round(run.score);
+  const dailyUp = oldDaily == null || oldDaily < score;
+  if (dailyUp) b.set(dailyRef(pl.uid), { uid: pl.uid, name: pl.name, score, stage: run.stage, at: serverTimestamp() });
+  b.set(doc(db, 'players', pl.uid, 'run', 'current'), { ...runSnapshot({ ...run, syncedKills: run.kills }), savedAt: serverTimestamp() });
+  try { await b.commit(); } catch (e) { Object.assign(s, backup); throw e; }
+  run.syncedKills = run.kills;
+
+  const myScore = dailyUp ? score : oldDaily;
+  const [after, nb] = await Promise.all([dailyRank(myScore), dailyNeighbors(myScore, pl.uid)]);
+  return {
+    before, after, score: myScore, above: nb.above, below: nb.below,
+    stageBefore, stageAfter: s.bestStage, newBestScore: s.bestScore > scoreBefore && scoreBefore > 0,
+  };
 }
 
 // ── 스킨: 뽑기 · 구매 · 강화 · 장착 ─────────────────────
