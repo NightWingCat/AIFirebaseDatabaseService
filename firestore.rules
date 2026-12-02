@@ -1,8 +1,9 @@
 rules_version = '2';
-// kg-jsy-firebasedb — Firestore 보안 규칙
+// kg-jsy-firebasedb — Firestore 보안 규칙 (docs/DESIGN.md §2 데이터 계약)
 //  · 관리자: 구글 로그인 + 인증된 이메일이 letell1993@gmail.com 인 계정 (관리자 이메일은 여기서만 검증)
-//  · 일반 사용자: 구글 로그인. 내 users 문서만 읽고 씀
+//  · 일반 사용자: 구글 로그인. 내 데이터만 쓰고, 랭킹·설정은 누구나 읽음
 //  · admin/*  : 관리자만 읽기 — 클라이언트는 admin/probe 읽기 성공 여부로 관리자를 판별
+//  · 1단계 치트 방지: 형식·범위 검사 + 랭킹/일일 점수는 감소 불가. (2단계: Blaze 후 런 정산을 Functions로)
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -13,6 +14,10 @@ service cloud.firestore {
       return hasGoogle() && request.auth.token.email == 'letell1993@gmail.com';
     }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function d() { return request.resource.data; }
+    function onlyKeys(keys) { return d().keys().hasOnly(keys); }
+    function intIn(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+    function shortStr(v, max) { return v is string && v.size() <= max; }
 
     match /admin/{doc} {
       allow read, write: if isAdmin();
@@ -21,14 +26,114 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isAdmin() || isOwner(uid);
       allow create, update: if isOwner(uid) && hasGoogle()
-        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'photoURL', 'lastLoginAt'])
-        && request.resource.data.uid == uid
-        && request.resource.data.email == request.auth.token.email
-        && request.resource.data.lastLoginAt == request.time;
+        && onlyKeys(['uid', 'email', 'name', 'photoURL', 'lastLoginAt'])
+        && d().uid == uid
+        && d().email == request.auth.token.email
+        && d().lastLoginAt == request.time;
       allow delete: if isAdmin();
     }
 
-    // 그 밖의 경로는 모두 막음
+    // ── 게임: 플레이어 (골드·장착 스킨·누적 기록) ──────────────
+    function validStats(s) {
+      return s.keys().hasOnly(['bestStage', 'bestScore', 'totalKills', 'totalRuns', 'totalScore'])
+        && intIn(s.bestStage, 0, 9999) && intIn(s.bestScore, 0, 1000000000)
+        && intIn(s.totalKills, 0, 100000000) && intIn(s.totalRuns, 0, 10000000) && intIn(s.totalScore, 0, 100000000000);
+    }
+    function validPlayer(uid) {
+      return onlyKeys(['uid', 'name', 'gold', 'equipped', 'stats', 'createdAt', 'updatedAt'])
+        && d().uid == uid && shortStr(d().name, 30)
+        && intIn(d().gold, 0, 100000000)
+        && d().equipped is map && d().equipped.size() <= 8
+        && validStats(d().stats)
+        && d().updatedAt == request.time;
+    }
+    match /players/{uid} {
+      allow read: if isAdmin() || isOwner(uid);
+      allow create: if isOwner(uid) && hasGoogle() && validPlayer(uid) && d().createdAt == request.time;
+      allow update: if isOwner(uid) && hasGoogle() && validPlayer(uid)
+        && d().createdAt == resource.data.createdAt
+        && d().stats.bestStage >= resource.data.stats.bestStage
+        && d().stats.bestScore >= resource.data.stats.bestScore
+        && d().stats.totalKills >= resource.data.stats.totalKills;
+      allow delete: if isAdmin();
+
+      match /skins/{skinId} {
+        allow read: if isAdmin() || isOwner(uid);
+        allow create, update: if isOwner(uid) && hasGoogle()
+          && onlyKeys(['skinId', 'charId', 'grade', 'level', 'obtainedAt'])
+          && d().skinId == skinId
+          && skinId.matches('^(lobi|coco|papa|mama)_(normal|rare|medium|ultra|critical)$')
+          && skinId == d().charId + '_' + d().grade
+          && intIn(d().level, 1, 5);
+        allow delete: if isAdmin();
+      }
+      match /achievements/{achId} {
+        allow read: if isAdmin() || isOwner(uid);
+        allow create: if isOwner(uid) && hasGoogle()
+          && onlyKeys(['achId', 'at']) && d().achId == achId && achId.size() <= 40 && d().at == request.time;
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // ── 런 기록: 만들기만 (수정 불가) ─────────────────────────
+    match /runs/{runId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if hasGoogle()
+        && onlyKeys(['uid', 'name', 'seed', 'startedAt', 'endedAt', 'stageReached', 'score', 'kills', 'goldEarned', 'cards', 'result', 'prevBestStage'])
+        && d().uid == request.auth.uid && shortStr(d().name, 30)
+        && d().seed is int && intIn(d().stageReached, 1, 9999) && intIn(d().score, 0, 1000000000)
+        && intIn(d().kills, 0, 1000000) && intIn(d().goldEarned, 0, 10000000)
+        && d().cards is list && d().cards.size() <= 1000
+        && d().result in ['fail', 'quit'] && intIn(d().prevBestStage, 0, 9999)
+        && d().endedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // ── 랭킹: 누구나 읽음, 본인만 쓰고 기록은 줄일 수 없다 ─────────
+    match /rankings/{uid} {
+      allow read: if true;
+      allow create, update: if isOwner(uid) && hasGoogle()
+        && onlyKeys(['uid', 'name', 'bestStage', 'bestScore', 'totalKills', 'skinCount', 'skinRate', 'updatedAt'])
+        && d().uid == uid && shortStr(d().name, 30)
+        && intIn(d().bestStage, 0, 9999) && intIn(d().bestScore, 0, 1000000000) && intIn(d().totalKills, 0, 100000000)
+        && intIn(d().skinCount, 0, 20) && d().skinRate is number && d().skinRate >= 0 && d().skinRate <= 1
+        && d().updatedAt == request.time
+        && (resource == null || (d().bestStage >= resource.data.bestStage && d().bestScore >= resource.data.bestScore && d().totalKills >= resource.data.totalKills));
+      allow delete: if isAdmin();
+    }
+
+    // ── 오늘의 점수 (KST 날짜) ───────────────────────────────
+    match /daily/{date}/scores/{uid} {
+      allow read: if true;
+      allow create, update: if isOwner(uid) && hasGoogle() && date.matches('^[0-9]{8}$')
+        && onlyKeys(['uid', 'name', 'score', 'stage', 'at'])
+        && d().uid == uid && shortStr(d().name, 30)
+        && intIn(d().score, 0, 1000000000) && intIn(d().stage, 1, 9999) && d().at == request.time
+        && (resource == null || d().score > resource.data.score);
+      allow delete: if isAdmin();
+    }
+
+    // ── 난이도 곡선 등 설정: 누구나 읽음, 관리자만 수정 ─────────────
+    match /config/{doc} {
+      allow read: if true;
+      allow write: if isAdmin();
+      match /history/{id} {
+        allow read, write: if isAdmin();
+      }
+    }
+
+    // ── Slack 연결 코드: 본인 것만 만들기 (소비는 Functions) ──────────
+    match /slackLinkCodes/{code} {
+      allow create: if hasGoogle() && code.matches('^[0-9]{6}$')
+        && onlyKeys(['uid', 'name', 'expiresAt'])
+        && d().uid == request.auth.uid && shortStr(d().name, 30)
+        && d().expiresAt is timestamp && d().expiresAt <= request.time + duration.value(15, 'm');
+      allow read, update, delete: if false;
+    }
+
+    // slackUsers, slackThrottle 등 서버 전용 컬렉션 포함, 그 밖의 경로는 모두 막음
     match /{document=**} {
       allow read, write: if false;
     }

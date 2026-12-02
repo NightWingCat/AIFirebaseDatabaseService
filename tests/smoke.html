@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>engine smoke</title>
+  <style>html,body{margin:0;height:100%;background:#111}#c{position:fixed;inset:0;width:100%;height:100%}</style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <script type="module">
+    // 로컬 전용 엔진 스모크 테스트 (배포 대상 아님): /tests/smoke.html?stage=N&seed=S&char=lobi
+    import { Game } from '../public/js/game/engine.js';
+    import { generateStage } from '../public/js/game/stagegen.js';
+    import { DEFAULT_DIFFICULTY } from '../public/js/game/difficulty.js';
+    import { freshMods, DEFAULT_EQUIPPED, CHARACTERS } from '../public/js/game/data.js';
+    const q = new URLSearchParams(location.search);
+    const s = Number(q.get('stage') || 1), seed = Number(q.get('seed') || 7);
+    window.ends = [];
+    const g = new Game(document.getElementById('c'), { onStageEnd: (r) => window.ends.push(r), onHud: (h) => (window.hud = h) });
+    const skins = Object.fromEntries(CHARACTERS.map((c) => [c.id, { skinId: q.get('skin') ? `${c.id}_${q.get('skin')}` : DEFAULT_EQUIPPED[c.id], level: 1 }]));
+    g.start(generateStage(seed, s, structuredClone(DEFAULT_DIFFICULTY)), { mods: freshMods(), skins, shots: 4, charId: q.get('char') || 'lobi' });
+    window.g = g;
+    // 자동 발사: fire(pullX, pullY) — 새총 기준 당김 벡터
+    window.fire = (px, py) => g._launch(px, py);
+  </script>
+</body>
+</html>

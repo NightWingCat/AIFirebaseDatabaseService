@@ -1,0 +1,29 @@
+# 코코비 수호대 Slack 앱 매니페스트
+# api.slack.com/apps → Create New App → From an app manifest → 이 내용을 붙여넣기
+display_information:
+  name: 코코비 수호대
+  description: 코코비 수호대 스페이스 새총 — 랭킹 · 내 기록 · 신기록 알림
+  background_color: "#9c5843"
+features:
+  bot_user:
+    display_name: 코코비 수호대
+    always_online: true
+  slash_commands:
+    - command: /cocobi
+      url: https://kg-jsy-firebasedb.web.app/api/slack/commands
+      description: 코코비 수호대 — play · rank · me · link · help
+      usage_hint: "[play | rank | me | link 123456 | help]"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands
+      - chat:write
+      - chat:write.public
+settings:
+  interactivity:
+    is_enabled: true
+    request_url: https://kg-jsy-firebasedb.web.app/api/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

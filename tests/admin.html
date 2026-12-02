@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>admin mock test</title>
+  <link rel="stylesheet" href="/public/css/style.css" />
+  <link rel="stylesheet" href="/public/css/admin.css" />
+  <!-- 로컬 전용: 관리자 페이지를 가짜 인증/Firestore 로 띄워 난이도 편집기·차트를 확인 -->
+  <script type="importmap">
+  { "imports": {
+      "/public/js/auth.js": "/tests/mock-auth.js",
+      "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js": "/tests/mock-firestore.js"
+  } }
+  </script>
+</head>
+<body>
+  <script type="module">
+    const html = await (await fetch('/public/admin.html')).text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script').forEach((s) => s.remove());
+    document.body.innerHTML = doc.body.innerHTML;
+    await import('/public/js/admin.js');
+  </script>
+</body>
+</html>

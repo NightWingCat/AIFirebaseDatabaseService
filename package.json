@@ -1,16 +1,18 @@
 {
   "name": "kg-jsy-firebasedb",
   "version": "0.1.0",
-  "description": "Firebase(kg-jsy-firebasedb) 연동 임시 사이트 — 구글 로그인 · 관리자 분기 · Hosting(web.app) 배포",
+  "description": "코코비 수호대: 스페이스 새총 — 물리 새총 로그라이크 + Firebase(구글 로그인·Firestore·Hosting) + Slack 연동",
   "private": true,
   "scripts": {
     "config": "node scripts/fetch-web-config.cjs",
     "deploy:rules": "node scripts/deploy-rules.cjs",
     "deploy:hosting": "npx -y firebase-tools@14 deploy --only hosting --project kg-jsy-firebasedb --non-interactive",
     "deploy": "npm run deploy:rules && npm run deploy:hosting",
-    "serve": "npx -y firebase-tools@14 serve --only hosting --project kg-jsy-firebasedb"
+    "serve": "npx -y firebase-tools@14 serve --only hosting --project kg-jsy-firebasedb",
+    "deploy:functions": "npx -y firebase-tools@14 deploy --only functions --project kg-jsy-firebasedb --non-interactive --force"
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "type": "module"
 }

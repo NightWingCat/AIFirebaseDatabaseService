@@ -1,0 +1,149 @@
+/* 코코비 수호대: 스페이스 새총 — 게임 화면 스타일 (Kigle 토큰 기반) */
+:root {
+  --brown: #9C5843; --brown-700: #6E3B2C; --ink: #2E211C; --ink-muted: #5C4A42; --ink-subtle: #8C7B73;
+  --cream: #FFFBF5; --cream-2: #FFF4E6; --line: #F0E6DC; --line-strong: #E2D3C5;
+  --red: #FF4A4A; --yellow: #FFC34A; --green: #30A12F; --blue: #4AACFF;
+  --panel: rgba(255, 251, 245, .97);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1A1311; }
+body { font-family: "Noto Sans KR", system-ui, sans-serif; color: var(--ink); user-select: none; -webkit-user-select: none; }
+#app { position: fixed; inset: 0; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+[hidden] { display: none !important; }
+
+button, .btn {
+  font: inherit; font-weight: 800; border: 2px solid var(--line-strong); background: #fff; color: var(--ink);
+  border-radius: 14px; padding: 10px 16px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  box-shadow: 0 3px 0 var(--line-strong); transition: transform .08s;
+}
+button:active, .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--line-strong); }
+button.primary { background: var(--brown); border-color: var(--brown-700); color: #fff; box-shadow: 0 3px 0 var(--brown-700); }
+button.ghost { background: transparent; box-shadow: none; }
+button:disabled { opacity: .5; cursor: default; }
+button small { font-weight: 700; opacity: .8; font-size: 12px; }
+
+/* HUD */
+.hud { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; padding: max(10px, env(safe-area-inset-top)) 12px 0; pointer-events: none; }
+.hud > div { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+.pill { background: rgba(46, 33, 28, .72); color: #fff; border-radius: 999px; padding: 6px 12px; font-size: 14px; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.pill b { font-family: Nunito, sans-serif; font-size: 16px; }
+.pill.gold b { color: #FFD34A; }
+.panel .pill { background: var(--ink); }
+#hud-chapter { font-size: 12px; opacity: .85; }
+.hud-btn { width: 40px; height: 40px; padding: 0; border-radius: 12px; font-size: 18px; }
+.shots { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 46px); left: 12px; display: flex; gap: 4px; }
+.shots span { width: 18px; height: 18px; border-radius: 50%; background: #FFC34A; border: 2px solid rgba(46, 33, 28, .6); }
+.shots span.used { background: rgba(255, 255, 255, .25); }
+
+.picker { position: absolute; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+.picker button { flex-direction: column; padding: 4px 6px 6px; border-radius: 14px; min-width: 64px; background: rgba(255, 251, 245, .92); }
+.picker button canvas { width: 48px; height: 44px; }
+.picker button span { font-size: 11px; line-height: 1.1; }
+.picker button.on { border-color: var(--brown); background: #fff; outline: 3px solid rgba(156, 88, 67, .35); }
+.picker button:disabled { opacity: .55; }
+.skill-btn { position: absolute; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); width: 92px; height: 92px; border-radius: 50%; flex-direction: column; font-size: 18px; background: #FF8A3D; color: #fff; border-color: #C9551A; box-shadow: 0 4px 0 #C9551A; animation: pulse 0.9s infinite; }
+.skill-btn small { font-size: 10px; }
+@keyframes pulse { 50% { transform: scale(1.06); } }
+.toast { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); background: rgba(46, 33, 28, .85); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+
+/* 오버레이 */
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(26, 19, 17, .55); padding: 16px; overflow-y: auto; z-index: 5; }
+.overlay.top { z-index: 9; }
+.panel { width: min(460px, 100%); background: var(--panel); border-radius: 24px; padding: 24px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); border: 3px solid #fff; }
+.panel.wide { width: min(860px, 100%); }
+.panel.tall { max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.panel-head h2 { margin: 0; flex: 1; }
+.close { width: 38px; height: 38px; padding: 0; border-radius: 50%; }
+.eyebrow { font-family: Nunito, sans-serif; font-size: 12px; font-weight: 900; letter-spacing: 2.4px; color: var(--brown); }
+h1 { margin: 6px 0 8px; font-size: 32px; line-height: 1.15; font-weight: 900; }
+h1 span { color: var(--brown); }
+h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
+.lore { color: var(--ink-muted); line-height: 1.6; margin: 0 0 12px; }
+.sub { color: var(--ink-muted); margin: 0 0 8px; }
+.hint { color: var(--ink-subtle); font-size: 13px; margin: 6px 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.me-line { font-size: 14px; color: var(--ink-muted); margin-bottom: 14px; }
+.menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.menu-grid .big { grid-column: 1 / -1; font-size: 18px; padding: 14px; }
+.loading { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 800; background: #1A1311; z-index: 20; }
+
+/* 강화 카드 */
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+.card { text-align: left; flex-direction: column; align-items: flex-start; padding: 16px; border-radius: 18px; min-height: 170px; gap: 6px; }
+.card .ic { font-size: 34px; }
+.card .grp { font-size: 11px; font-weight: 900; letter-spacing: 1px; padding: 2px 8px; border-radius: 999px; color: #fff; }
+.card .grp.growth { background: var(--blue); } .card .grp.scale { background: var(--green); } .card .grp.power { background: var(--red); }
+.card b { font-size: 17px; }
+.card p { margin: 0; font-weight: 500; color: var(--ink-muted); font-size: 14px; }
+.card.rare { border-color: #A45CFF; box-shadow: 0 3px 0 #6E2FC8, 0 0 0 3px rgba(164, 92, 255, .25); }
+.card:hover { border-color: var(--brown); }
+.mods { margin-top: 12px; font-size: 12px; color: var(--ink-subtle); }
+
+/* 결과 */
+.res-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.res-grid div { background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.res-grid span { display: block; font-size: 12px; color: var(--ink-subtle); }
+.res-grid b { font-family: Nunito, sans-serif; font-size: 24px; }
+.record { background: #FFF3D6; border-radius: 12px; padding: 8px 12px; font-weight: 800; color: #9A6A12; }
+.res-ach { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.res-ach span { background: #fff; border: 2px solid var(--yellow); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
+
+/* 스킨 */
+.gacha-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.rates { font-size: 12px; color: var(--ink-subtle); }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.tabs button { padding: 6px 14px; border-radius: 999px; font-size: 14px; box-shadow: none; }
+.tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.skin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; overflow-y: auto; padding: 2px; }
+.skin { background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
+.skin canvas { width: 110px; height: 92px; }
+.skin.locked canvas { filter: grayscale(1) brightness(.6); opacity: .6; }
+.skin.equipped { border-color: var(--brown); box-shadow: 0 0 0 3px rgba(156, 88, 67, .25); }
+.skin .nm { font-weight: 800; font-size: 14px; }
+.skin .st { font-size: 11px; color: var(--ink-muted); line-height: 1.4; }
+.skin .acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.skin .acts button { padding: 5px 10px; font-size: 12px; border-radius: 10px; }
+.grade-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; color: #fff; font-size: 11px; font-weight: 900; letter-spacing: .5px; }
+.gacha-reveal { text-align: center; }
+.gacha-reveal canvas { width: 240px; height: 200px; }
+
+/* 랭킹 · 훈장 */
+.rank-list { overflow-y: auto; }
+.rank-row { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.rank-row .no { font-family: Nunito, sans-serif; font-weight: 900; font-size: 18px; text-align: center; }
+.rank-row.me { background: #FFF3D6; border-radius: 12px; }
+.rank-row .val { font-family: Nunito, sans-serif; font-weight: 900; }
+.empty { padding: 30px; text-align: center; color: var(--ink-subtle); }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; overflow-y: auto; }
+.ach { background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 12px; display: flex; gap: 10px; align-items: center; }
+.ach .ic { font-size: 30px; }
+.ach b { display: block; font-size: 14px; }
+.ach span { font-size: 12px; color: var(--ink-muted); }
+.ach.locked { opacity: .45; filter: grayscale(1); }
+
+/* Slack */
+.steps { padding-left: 20px; color: var(--ink-muted); font-size: 14px; line-height: 1.7; }
+code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+.code-box { font-family: Nunito, monospace; font-size: 40px; font-weight: 900; letter-spacing: 10px; text-align: center; background: #fff; border: 2px dashed var(--line-strong); border-radius: 16px; padding: 12px; }
+.intro { text-align: center; }
+
+@media (max-width: 640px) {
+  .cards { grid-template-columns: 1fr; }
+  .card { min-height: 0; }
+  .picker button { min-width: 52px; }
+  .picker button canvas { width: 38px; height: 34px; }
+  .skill-btn { width: 76px; height: 76px; font-size: 15px; }
+  h1 { font-size: 26px; }
+}
+@media (prefers-color-scheme: dark) {
+  :root { --panel: rgba(36, 27, 24, .97); --ink: #F5ECE6; --ink-muted: #CDBDB4; --ink-subtle: #9C8B83; --line: #3A2D29; --line-strong: #4A3934; --cream-2: #2E2320; }
+  .panel { border-color: #3A2D29; }
+  button, .btn { background: #2E2320; color: var(--ink); }
+  .skin, .ach, .res-grid div, .code-box, .res-ach span { background: #2E2320; }
+  .picker button { background: rgba(36, 27, 24, .92); }
+  .rank-row.me, .record { background: #4A3520; color: #FFD34A; }
+  .tabs button.on { background: #F5ECE6; color: #1A1311; }
+  .panel .pill { background: #1A1311; }
+}

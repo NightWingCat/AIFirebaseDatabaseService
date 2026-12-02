@@ -1,0 +1,995 @@
+// 물리 새총 엔진 — Matter.js(전역 Matter) + 직접 그리는 Canvas 렌더러
+//  · 당겨서 쏘기(궤적 미리보기) · 충돌 데미지 · 블록 붕괴 · 캐릭터 스킬 · 파티클
+import { CHAR, MATERIALS, ALIENS, skinStats, SKIN, chapterInfo } from './data.js';
+import { WORLD } from './stagegen.js';
+import { mulberry32, hash32 } from './rng.js';
+
+const M = window.Matter;
+const { Engine, Bodies, Body, Composite, Events, Sleeping } = M;
+
+const BASE_DT = 1000 / 60;
+const SUBSTEPS = 3;
+const MAX_PULL = 150;
+const LAUNCH_SPEED = 30;   // 최대 당김 시 속도 (px / 기준 스텝)
+const MAX_SPEED = 42;
+const GRAVITY_STEP = 1 * 0.001 * BASE_DT * BASE_DT; // 기준 스텝당 중력 가속 (궤적 미리보기용)
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const len = (x, y) => Math.hypot(x, y);
+
+export class Game {
+  constructor(canvas, hooks = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.hooks = hooks;
+    this.view = { s: 1, ox: 0, oy: 0, dpr: 1 };
+    this.pointer = { x: 0, y: 0, down: false };
+    this.particles = [];
+    this.time = 0;
+    this.running = false;
+    this._raf = null;
+    this._bind();
+    this.resize();
+  }
+
+  // ── 스테이지 시작 ─────────────────────────────────
+  // stage: stagegen 결과, loadout: { mods, skins: {charId: {skinId, level}}, shots, charId }
+  start(stage, loadout) {
+    this.stopLoop();
+    this.stage = stage;
+    this.loadout = loadout;
+    this.chapter = chapterInfo(stage.params.chapter);
+    this.deco = makeDeco(stage);
+    this.engine = Engine.create({ enableSleeping: true, positionIterations: 8, velocityIterations: 6 });
+    this.engine.gravity.y = 1;
+    this.world = this.engine.world;
+    this.removeQueue = new Set();
+    this.projectiles = [];
+    this.particles = [];
+    this.shotsLeft = loadout.shots;
+    this.charId = loadout.charId || 'lobi';
+    this.state = 'aiming';
+    this.stats = { score: 0, kills: 0, bossKills: 0, bestMultiKill: 0, lastShotClear: false, blocksBroken: 0, crits: 0 };
+    this.shotKills = 0;
+    this.damageOn = false;
+    this.stateTime = 0;
+    this.pull = null;
+
+    // 지면 · 언덕 · 플랫폼
+    const statics = [
+      Bodies.rectangle(WORLD.w / 2, WORLD.groundY + 60, 6000, 120, { isStatic: true, label: 'ground', friction: 0.9 }),
+    ];
+    if (stage.hill > 0) statics.push(Bodies.rectangle(stage.sling.x, WORLD.groundY - stage.hill / 2, 220, stage.hill, { isStatic: true, label: 'ground', chamfer: { radius: 10 } }));
+    for (const p of stage.platforms) statics.push(Bodies.rectangle(p.x, p.y, p.w, p.h, { isStatic: true, label: 'platform', friction: 0.8 }));
+    Composite.add(this.world, statics);
+
+    // 블록
+    for (const b of stage.blocks) {
+      const m = MATERIALS[b.mat];
+      const body = Bodies.rectangle(b.x, b.y, b.w, b.h, {
+        label: 'block', density: m.density, friction: m.friction, restitution: 0.04, frictionStatic: 0.9,
+      });
+      body.game = { kind: 'block', mat: b.mat, hp: b.hp, maxHp: b.hp, w: b.w, h: b.h, seed: hash32(b.x, b.y) };
+      Composite.add(this.world, body);
+    }
+    // 외계인
+    for (const a of stage.aliens) {
+      const A = ALIENS[a.kind];
+      const body = Bodies.circle(a.x, a.y, A.r, {
+        label: 'alien', density: a.kind === 'boss' ? 0.006 : 0.0012, friction: 0.6, restitution: 0.15, frictionAir: a.kind === 'drone' ? 0.05 : 0.01,
+      });
+      if (a.kind === 'drone') body.sleepThreshold = Infinity;
+      body.game = { kind: 'alien', type: a.kind, hp: a.hp, maxHp: a.hp, r: A.r, homeY: a.y, phase: Math.random() * 6.28, hitFlash: 0 };
+      Composite.add(this.world, body);
+    }
+
+    Events.on(this.engine, 'beforeUpdate', () => this._beforeUpdate());
+    Events.on(this.engine, 'collisionStart', (e) => this._onCollision(e));
+    Events.on(this.engine, 'afterUpdate', () => this._flushRemovals());
+
+    // 쌓인 구조물이 자리를 잡을 때까지 데미지 없이 미리 돌린다
+    for (let i = 0; i < 90; i++) this._step();
+    this.damageOn = true;
+    this._emitHud();
+    this.running = true;
+    this._last = performance.now();
+    this._acc = 0;
+    this._loop();
+  }
+
+  destroy() {
+    this.stopLoop();
+    this._unbind();
+  }
+
+  stopLoop() {
+    this.running = false;
+    if (this._raf) cancelAnimationFrame(this._raf);
+    this._raf = null;
+    if (this.engine) { Events.off(this.engine); Composite.clear(this.world, false); Engine.clear(this.engine); }
+  }
+
+  setChar(id) {
+    if (!CHAR[id]) return;
+    this.charId = id;
+    this._emitHud();
+  }
+
+  // ── 투사체 능력치 (스킨 + 런 카드) ──────────────────
+  projStats(charId) {
+    const c = CHAR[charId];
+    const mods = this.loadout.mods;
+    const sk = this.loadout.skins[charId] || { skinId: `${charId}_normal`, level: 1 };
+    const ss = skinStats(sk.skinId, sk.level);
+    const scale = 1 + mods.scale + ss.scale;
+    return {
+      char: c, look: SKIN[sk.skinId] || SKIN[`${charId}_normal`], grade: SKIN[sk.skinId]?.grade || 'normal',
+      r: c.radius * scale, scale,
+      atk: (1 + ss.atk) * (1 + mods.atk),
+      critChance: Math.min(0.9, 0.05 + ss.crit + mods.crit),
+      critMult: 1.5 + ss.critMult + mods.critMult,
+      skillMult: 1 + ss.skill + mods.skill,
+      speedMult: 1 + mods.speed,
+      pierce: mods.pierce,
+      skillUses: mods.skillUses,
+      shockwave: mods.shockwave,
+    };
+  }
+
+  // ── 루프 ─────────────────────────────────────────
+  _loop() {
+    if (!this.running) return;
+    const now = performance.now();
+    let dt = Math.min(100, now - this._last);
+    this._last = now;
+    this._acc += this.paused ? 0 : dt;
+    while (this._acc >= BASE_DT) {
+      this._tick();
+      this._acc -= BASE_DT;
+    }
+    this._render();
+    this._raf = requestAnimationFrame(() => this._loop());
+  }
+
+  _step() {
+    for (let i = 0; i < SUBSTEPS; i++) Engine.update(this.engine, BASE_DT / SUBSTEPS);
+  }
+
+  _tick() {
+    this.time += BASE_DT;
+    this.stateTime += BASE_DT;
+    if (this.state !== 'done') this._step();
+    this._updateParticles();
+    this._updateProjectiles();
+    this._updateState();
+  }
+
+  _beforeUpdate() {
+    const g = this.engine.gravity;
+    for (const b of Composite.allBodies(this.world)) {
+      const d = b.game;
+      if (!d || d.kind !== 'alien' || d.type !== 'drone' || d.hp < d.maxHp * 0.5) continue;
+      // 드론: 중력 상쇄 + 원래 높이로 복원 + 둥실둥실
+      const target = d.homeY + Math.sin(this.time / 600 + d.phase) * 10;
+      const k = 0.00004, damp = 0.0008;
+      b.force.y += -b.mass * g.y * g.scale + (target - b.position.y) * k * b.mass - b.velocity.y * damp * b.mass;
+    }
+    // 대시 중인 로비: 공기저항 없음 + 속도 유지
+    for (const p of this.projectiles) {
+      if (p.dashUntil && this.time < p.dashUntil && p.body) {
+        p.body.force.y -= p.body.mass * g.y * g.scale * 0.85;
+      }
+    }
+  }
+
+  // ── 충돌 · 데미지 ───────────────────────────────────
+  _onCollision(e) {
+    if (!this.damageOn) return;
+    for (const pair of e.pairs) {
+      const a = pair.bodyA, b = pair.bodyB;
+      const va = Body.getVelocity(a), vb = Body.getVelocity(b);
+      const impact = len(va.x - vb.x, va.y - vb.y);
+      const pa = a.proj, pb = b.proj;
+      if (pa || pb) {
+        const p = pa || pb, body = pa ? a : b, other = pa ? b : a;
+        this._projectileHit(pair, p, body, other, impact);
+        continue;
+      }
+      if (impact < 1.6) continue;
+      this._crushHit(a, b, impact);
+      this._crushHit(b, a, impact);
+    }
+  }
+
+  // 구조물/외계인끼리, 땅에 떨어질 때의 데미지
+  _crushHit(target, by, impact) {
+    const d = target.game;
+    if (!d || target.isStatic || this.removeQueue.has(target)) return;
+    const mass = by.isStatic ? target.mass : by.mass;
+    let dmg = Math.max(0, impact - 1.6) * clamp(mass, 0.5, 9) * 2.4;
+    if (d.kind === 'alien') dmg *= 1.6;
+    if (dmg > 1) this._damage(target, dmg, { x: target.position.x, y: target.position.y });
+  }
+
+  _projectileHit(pair, p, body, other, impact) {
+    if (!p.firstHit) {
+      p.firstHit = true;
+      if (p.stats.shockwave > 0) this._blast(body.position.x, body.position.y, 45 + 15 * (p.stats.shockwave - 1), 28 * p.stats.shockwave * p.stats.atk, 0.02, p, '#FFFFFF');
+    }
+    const d = other.game;
+    if (!d || other.isStatic) return;
+    const dashing = p.dashUntil && this.time < p.dashUntil;
+    let dmg = impact * 2.6 * p.stats.atk * Math.sqrt(body.mass / 7) * (dashing ? 2.5 : 1) * (p.child ? 0.8 : 1);
+    let crit = false;
+    if (Math.random() < p.stats.critChance) { dmg *= p.stats.critMult; crit = true; this.stats.crits++; }
+    const killed = this._damage(other, dmg, { x: (body.position.x + other.position.x) / 2, y: (body.position.y + other.position.y) / 2 }, crit, p);
+    if (killed) {
+      // 부서진 대상은 통과 — 관통 카드가 있으면 속도도 유지
+      pair.isActive = false;
+      const keep = dashing ? 0.97 : p.pierceLeft > 0 ? 1.0 : d.kind === 'alien' ? 0.85 : 0.72;
+      if (!dashing && p.pierceLeft > 0) p.pierceLeft--;
+      const v = Body.getVelocity(body);
+      Body.setVelocity(body, { x: v.x * keep, y: v.y * keep });
+    }
+  }
+
+  // 데미지 적용, 파괴되면 true
+  _damage(target, dmg, at, crit = false, proj = null) {
+    const d = target.game;
+    if (!d || this.removeQueue.has(target) || d.hp <= 0) return false;
+    d.hp -= dmg;
+    d.hitFlash = 1;
+    if (target.isSleeping) Sleeping.set(target, false);
+    if (crit && dmg > 8) this._text(at.x, at.y - 20, 'CRITICAL!', '#FF4A4A', 22);
+    if (d.hp > 0) {
+      if (dmg > 6) this._puff(at.x, at.y, d.kind === 'alien' ? ALIENS[d.type].color : MATERIALS[d.mat].fill, 3);
+      return false;
+    }
+    this.removeQueue.add(target);
+    const P = this.stage.params;
+    if (d.kind === 'block') {
+      const pts = Math.round(MATERIALS[d.mat].score * (1 + 0.05 * (P.stage - 1)) * (crit ? 1.5 : 1));
+      this.stats.score += pts;
+      this.stats.blocksBroken++;
+      this._debris(target, MATERIALS[d.mat]);
+      this._text(target.position.x, target.position.y, `+${pts}`, '#FFFFFF', 16);
+    } else {
+      const pts = Math.round(ALIENS[d.type].score * Math.max(1, P.enemyHp) * (crit ? 1.5 : 1));
+      this.stats.score += pts;
+      this.stats.kills++;
+      this.shotKills++;
+      if (d.type === 'boss') { this.stats.bossKills++; this._shake = 18; }
+      this._alienPop(target);
+      this._text(target.position.x, target.position.y - 10, `+${pts}`, '#FFE45C', d.type === 'boss' ? 34 : 22);
+    }
+    this._emitHud();
+    return true;
+  }
+
+  _flushRemovals() {
+    if (!this.removeQueue.size) return;
+    for (const b of this.removeQueue) Composite.remove(this.world, b);
+    this.removeQueue.clear();
+    // 남은 바디를 깨워 무너지게 한다
+    for (const b of Composite.allBodies(this.world)) if (b.isSleeping) Sleeping.set(b, false);
+  }
+
+  // 광역 폭발: 반경 R, 중심 데미지 dmg, 밀어내기 force
+  _blast(x, y, R, dmg, force, proj, color = '#FFB000') {
+    for (const b of Composite.allBodies(this.world)) {
+      if (b.isStatic || b.proj || !b.game) continue;
+      const dx = b.position.x - x, dy = b.position.y - y;
+      const dist = len(dx, dy);
+      if (dist > R) continue;
+      const f = 1 - dist / R;
+      if (b.isSleeping) Sleeping.set(b, false);
+      const n = dist || 1;
+      Body.applyForce(b, b.position, { x: (dx / n) * force * b.mass * f, y: (dy / n) * force * b.mass * f - 0.004 * b.mass * f });
+      this._damage(b, dmg * (0.35 + 0.65 * f), { x: b.position.x, y: b.position.y }, false, proj);
+    }
+    this.particles.push({ type: 'ring', x, y, r: 10, maxR: R, life: 30, max: 30, color });
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 6;
+      this.particles.push({ type: 'circle', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, size: 4 + Math.random() * 6, life: 30, max: 30, color: i % 2 ? color : '#FFFFFF', g: 0.05 });
+    }
+    this._shake = Math.max(this._shake || 0, Math.min(14, R / 12));
+  }
+
+  // ── 발사 · 스킬 ─────────────────────────────────────
+  _launch(pullX, pullY) {
+    const st = this.projStats(this.charId);
+    const f = clamp(len(pullX, pullY) / MAX_PULL, 0, 1);
+    const speed = LAUNCH_SPEED * f * st.speedMult;
+    const ang = Math.atan2(-pullY, -pullX);
+    const x = this.stage.sling.x, y = this.stage.sling.y;
+    const body = this._makeProjectile(x, y, st, { x: Math.cos(ang) * speed, y: Math.sin(ang) * speed });
+    this.shotsLeft--;
+    this.shotKills = 0;
+    this.state = 'flying';
+    this.stateTime = 0;
+    this._emitHud();
+    return body;
+  }
+
+  _makeProjectile(x, y, st, vel, child = false) {
+    const c = st.char;
+    const r = child ? st.r * 0.7 : st.r;
+    const body = Bodies.circle(x, y, r, {
+      label: 'proj', density: 0.004 * c.mass, friction: 0.5, restitution: 0.35, frictionAir: c.air,
+    });
+    body.sleepThreshold = Infinity;
+    const p = {
+      body, stats: st, r, look: st.look, charId: c.id, child,
+      skillLeft: child ? 0 : st.skillUses, pierceLeft: st.pierce, born: this.time, slowTime: 0, trail: [],
+    };
+    body.proj = p;
+    Composite.add(this.world, body);
+    Body.setVelocity(body, vel);
+    this.projectiles.push(p);
+    return p;
+  }
+
+  useSkill() {
+    if (this.state !== 'flying') return;
+    const p = this.projectiles.find((q) => !q.child && q.body && q.skillLeft > 0 && !q.dead);
+    if (!p) return;
+    p.skillLeft--;
+    const st = p.stats, mods = this.loadout.mods;
+    const body = p.body;
+    const v = Body.getVelocity(body);
+    const sp = len(v.x, v.y) || 1;
+    const pos = body.position;
+    switch (p.charId) {
+      case 'lobi': { // 돌진/관통
+        const s = clamp(Math.max(sp, 16) * 1.8 * (1 + (st.skillMult - 1) * 0.3), 0, MAX_SPEED);
+        Body.setVelocity(body, { x: (v.x / sp) * s, y: (v.y / sp) * s });
+        p.dashUntil = this.time + 1200 * (1 + mods.lobiDash);
+        this._text(pos.x, pos.y - 30, '돌진!', '#5BB8F5', 22);
+        break;
+      }
+      case 'coco': { // 분열
+        const n = 3 + mods.cocoSplit;
+        const base = Math.atan2(v.y, v.x);
+        const spread = (14 * Math.PI) / 180;
+        for (let i = 0; i < n; i++) {
+          const a = base + (i - (n - 1) / 2) * spread;
+          const s = Math.max(sp, 12) * (1 + (st.skillMult - 1) * 0.2);
+          this._makeProjectile(pos.x, pos.y, st, { x: Math.cos(a) * s, y: Math.sin(a) * s }, true);
+        }
+        p.dead = true;
+        this.removeQueue.add(body);
+        p.body = null;
+        this._puff(pos.x, pos.y, '#FFE4EC', 8);
+        this._text(pos.x, pos.y - 30, '분열!', '#FF8FB1', 22);
+        break;
+      }
+      case 'papa': { // 폭발
+        const R = 130 * (1 + mods.papaBlast) * (1 + (st.skillMult - 1) * 0.3);
+        this._blast(pos.x, pos.y, R, 140 * st.atk * st.skillMult, 0.06, p, '#FF9A3D');
+        Body.setVelocity(body, { x: v.x * 0.3, y: v.y * 0.3 - 3 });
+        this._text(pos.x, pos.y - 40, '쿵!', '#FF7A2E', 30);
+        break;
+      }
+      case 'mama': { // 부스터 돌격 — 포인터 방향
+        let dx = this.pointer.x - pos.x, dy = this.pointer.y - pos.y;
+        if (!this.pointer.fresh || len(dx, dy) < 30) { dx = v.x; dy = v.y; }
+        const d = len(dx, dy) || 1;
+        const s = clamp(Math.max(sp, 18) * 2.2 * (1 + mods.mamaBoost) * (1 + (st.skillMult - 1) * 0.2), 0, MAX_SPEED);
+        Body.setVelocity(body, { x: (dx / d) * s, y: (dy / d) * s });
+        p.dashUntil = this.time + 500;
+        this._text(pos.x, pos.y - 30, '부스터!', '#FFC34A', 22);
+        break;
+      }
+    }
+    this.pointer.fresh = false;
+    this._emitHud();
+  }
+
+  _updateProjectiles() {
+    for (const p of this.projectiles) {
+      if (!p.body || p.dead) continue;
+      const b = p.body;
+      const v = Body.getVelocity(b);
+      const sp = len(v.x, v.y);
+      if (sp > MAX_SPEED) Body.setVelocity(b, { x: (v.x / sp) * MAX_SPEED, y: (v.y / sp) * MAX_SPEED });
+      if (p.look.trail || (p.dashUntil && this.time < p.dashUntil)) {
+        p.trail.push({ x: b.position.x, y: b.position.y });
+        if (p.trail.length > 16) p.trail.shift();
+      }
+      p.slowTime = sp < 0.7 ? p.slowTime + BASE_DT : 0;
+      const out = b.position.x > WORLD.w + 200 || b.position.x < -200 || b.position.y > WORLD.h + 200;
+      if (out || p.slowTime > 1200 || this.time - p.born > 9000) {
+        p.dead = true;
+        if (out) { Composite.remove(this.world, b); p.body = null; }
+      }
+    }
+    // 밖으로 밀려난 외계인은 처치로 친다
+    for (const b of Composite.allBodies(this.world)) {
+      const d = b.game;
+      if (d && d.kind === 'alien' && !this.removeQueue.has(b) && (b.position.y > WORLD.h + 100 || b.position.x > WORLD.w + 150 || b.position.x < -150)) {
+        this._damage(b, 1e9, { x: clamp(b.position.x, 0, WORLD.w), y: clamp(b.position.y, 0, WORLD.h) });
+      }
+      if (d) d.hitFlash = Math.max(0, (d.hitFlash || 0) - 0.08);
+    }
+  }
+
+  aliensLeft() {
+    return Composite.allBodies(this.world).filter((b) => b.game && b.game.kind === 'alien' && !this.removeQueue.has(b)).length;
+  }
+
+  _updateState() {
+    if (this.state === 'flying') {
+      if (this.aliensLeft() === 0) { this._enter('clearing'); return; }
+      if (this.projectiles.every((p) => p.dead)) this._enter('settling');
+    } else if (this.state === 'settling') {
+      if (this.aliensLeft() === 0) { this._enter('clearing'); return; }
+      const moving = Composite.allBodies(this.world).some((b) => !b.isStatic && !b.isSleeping && b.game && b.speed > 0.35 && !(b.game.type === 'drone'));
+      if ((!moving && this.stateTime > 700) || this.stateTime > 3500) {
+        this.stats.bestMultiKill = Math.max(this.stats.bestMultiKill, this.shotKills);
+        if (this.shotsLeft > 0) {
+          // 다음 발 준비: 멈춘 공룡볼은 치운다
+          for (const p of this.projectiles) if (p.body) { Composite.remove(this.world, p.body); p.body = null; }
+          this.projectiles = [];
+          this._enter('aiming');
+        } else this._finish(false);
+      }
+    } else if (this.state === 'clearing') {
+      if (this.stateTime > 1400) {
+        this.stats.bestMultiKill = Math.max(this.stats.bestMultiKill, this.shotKills);
+        this.stats.lastShotClear = this.shotsLeft === 0;
+        this._finish(true);
+      }
+    }
+  }
+
+  _enter(s) {
+    this.state = s;
+    this.stateTime = 0;
+    this._emitHud();
+  }
+
+  _finish(cleared) {
+    this.state = 'done';
+    this._emitHud();
+    this.hooks.onStageEnd?.({ cleared, shotsLeft: this.shotsLeft, ...this.stats });
+  }
+
+  _emitHud() {
+    const p = this.projectiles?.find((q) => !q.child && q.body && !q.dead);
+    this.hooks.onHud?.({
+      state: this.state, shotsLeft: this.shotsLeft, aliensLeft: this.world ? this.aliensLeft() : 0,
+      score: this.stats?.score || 0, kills: this.stats?.kills || 0, charId: this.charId,
+      skillReady: this.state === 'flying' && !!p && p.skillLeft > 0, skillChar: p?.charId,
+    });
+  }
+
+  // ── 입력 ─────────────────────────────────────────
+  _bind() {
+    this._h = {
+      down: (e) => this._pointerDown(e), move: (e) => this._pointerMove(e), up: (e) => this._pointerUp(e),
+      key: (e) => { if (e.code === 'Space') { e.preventDefault(); this.useSkill(); } },
+      resize: () => this.resize(),
+    };
+    this.canvas.addEventListener('pointerdown', this._h.down);
+    window.addEventListener('pointermove', this._h.move);
+    window.addEventListener('pointerup', this._h.up);
+    window.addEventListener('keydown', this._h.key);
+    window.addEventListener('resize', this._h.resize);
+  }
+
+  _unbind() {
+    this.canvas.removeEventListener('pointerdown', this._h.down);
+    window.removeEventListener('pointermove', this._h.move);
+    window.removeEventListener('pointerup', this._h.up);
+    window.removeEventListener('keydown', this._h.key);
+    window.removeEventListener('resize', this._h.resize);
+  }
+
+  _toWorld(e) {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left - this.view.ox) / this.view.s, y: (e.clientY - r.top - this.view.oy) / this.view.s };
+  }
+
+  _pointerDown(e) {
+    const w = this._toWorld(e);
+    this.pointer = { ...w, down: true, fresh: true };
+    if (this.state === 'aiming' && w.x < WORLD.w * 0.5) {
+      this.pull = { x: 0, y: 0 };
+      this._dragStart = w;
+      this.canvas.setPointerCapture?.(e.pointerId);
+      this._pointerMove(e);
+    } else if (this.state === 'flying') {
+      this.useSkill();
+    }
+  }
+
+  _pointerMove(e) {
+    const w = this._toWorld(e);
+    this.pointer.x = w.x; this.pointer.y = w.y;
+    if (!this.pull || this.state !== 'aiming') return;
+    // 새총 위치 기준으로 당김 (어디서 눌러도 상대 이동량으로 당김)
+    let dx = w.x - this._dragStart.x, dy = w.y - this._dragStart.y;
+    const l = len(dx, dy);
+    if (l > MAX_PULL) { dx = (dx / l) * MAX_PULL; dy = (dy / l) * MAX_PULL; }
+    this.pull = { x: dx, y: dy };
+  }
+
+  _pointerUp() {
+    this.pointer.down = false;
+    if (!this.pull || this.state !== 'aiming') { this.pull = null; return; }
+    const { x, y } = this.pull;
+    this.pull = null;
+    if (len(x, y) > 18) this._launch(x, y);
+  }
+
+  resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rect = this.canvas.getBoundingClientRect();
+    const cw = Math.max(1, rect.width), ch = Math.max(1, rect.height);
+    this.canvas.width = Math.round(cw * dpr);
+    this.canvas.height = Math.round(ch * dpr);
+    const s = Math.min(cw / WORLD.w, ch / WORLD.h);
+    this.view = { s, ox: (cw - WORLD.w * s) / 2, oy: ch - WORLD.h * s, dpr, cw, ch };
+  }
+
+  // ── 파티클 ───────────────────────────────────────
+  _text(x, y, text, color, size = 18) { this.particles.push({ type: 'text', x, y, vy: -0.8, text, color, size, life: 60, max: 60 }); }
+  _puff(x, y, color, n = 4) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = 0.5 + Math.random() * 2;
+      this.particles.push({ type: 'circle', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 0.5, size: 3 + Math.random() * 4, life: 24, max: 24, color, g: 0.02 });
+    }
+  }
+  _debris(body, m) {
+    const n = 6;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 4;
+      this.particles.push({ type: 'rect', x: body.position.x + (Math.random() - 0.5) * 20, y: body.position.y + (Math.random() - 0.5) * 20, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, w: 6 + Math.random() * 10, h: 4 + Math.random() * 6, life: 50, max: 50, color: i % 2 ? m.fill : m.edge, g: 0.25 });
+    }
+  }
+  _alienPop(body) {
+    const A = ALIENS[body.game.type];
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 5;
+      this.particles.push({ type: 'circle', x: body.position.x, y: body.position.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2, size: 4 + Math.random() * 6, life: 40, max: 40, color: i % 3 ? A.color : '#FFFFFF', g: 0.15 });
+    }
+    this.particles.push({ type: 'ring', x: body.position.x, y: body.position.y, r: 6, maxR: A.r * 2.4, life: 22, max: 22, color: A.color });
+  }
+  _updateParticles() {
+    for (const p of this.particles) {
+      p.life--;
+      if (p.type === 'ring') { p.r += (p.maxR - p.r) * 0.2; continue; }
+      p.x += p.vx || 0; p.y += p.vy || 0;
+      if (p.g) p.vy += p.g;
+      if (p.vr) p.rot += p.vr;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+    if (this._shake) this._shake *= 0.88;
+    if (this._shake < 0.3) this._shake = 0;
+  }
+
+  // ── 렌더링 ───────────────────────────────────────
+  _render() {
+    const ctx = this.ctx, V = this.view;
+    if (!this.stage) return;
+    ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+    drawSky(ctx, V, this.chapter, this.deco, this.time);
+    const sx = this._shake ? (Math.random() - 0.5) * this._shake : 0;
+    const sy = this._shake ? (Math.random() - 0.5) * this._shake : 0;
+    ctx.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * (V.ox + sx), V.dpr * (V.oy + sy));
+    drawBackdrop(ctx, this.chapter, this.deco, this.stage, this.time);
+
+    const bodies = Composite.allBodies(this.world);
+    // 플랫폼 · 지면
+    for (const b of bodies) if (b.label === 'platform') drawPlatform(ctx, b, this.time);
+    drawGround(ctx, this.chapter, this.stage);
+
+    // 새총 (뒤쪽 고무줄)
+    const sl = this.stage.sling;
+    const loaded = this.state === 'aiming';
+    const lp = loaded ? { x: sl.x + (this.pull?.x || 0), y: sl.y + (this.pull?.y || 0) } : null;
+    drawSlingBack(ctx, sl, this.stage, lp);
+
+    for (const b of bodies) if (b.game?.kind === 'block') drawBlock(ctx, b);
+    for (const b of bodies) if (b.game?.kind === 'alien') drawAlien(ctx, b, this.time);
+
+    // 궤적 미리보기
+    if (loaded && this.pull && len(this.pull.x, this.pull.y) > 18) this._drawTrajectory(ctx);
+
+    // 투사체
+    for (const p of this.projectiles) {
+      if (p.trail.length > 1) drawTrail(ctx, p);
+      if (p.body) drawDino(ctx, p.body.position.x, p.body.position.y, p.r, p.body.angle, p.look, { grade: p.stats.grade, time: this.time, dash: p.dashUntil && this.time < p.dashUntil });
+    }
+    if (loaded) {
+      const st = this.projStats(this.charId);
+      drawDino(ctx, lp.x, lp.y, st.r, 0, st.look, { grade: st.grade, time: this.time });
+    }
+    drawSlingFront(ctx, sl, lp);
+
+    drawParticles(ctx, this.particles);
+  }
+
+  _drawTrajectory(ctx) {
+    const st = this.projStats(this.charId);
+    const f = clamp(len(this.pull.x, this.pull.y) / MAX_PULL, 0, 1);
+    const speed = LAUNCH_SPEED * f * st.speedMult;
+    const ang = Math.atan2(-this.pull.y, -this.pull.x);
+    let x = this.stage.sling.x, y = this.stage.sling.y, vx = Math.cos(ang) * speed, vy = Math.sin(ang) * speed;
+    const air = 1 - st.char.air;
+    ctx.save();
+    for (let i = 1; i <= 60; i++) {
+      vy += GRAVITY_STEP; vx *= air; vy *= air;
+      x += vx; y += vy;
+      if (y > WORLD.groundY || x > WORLD.w) break;
+      if (i % 3 === 0) {
+        ctx.globalAlpha = Math.max(0.15, 1 - i / 60);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath(); ctx.arc(x, y, 4.5 - i / 30, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// ═══════════════ 그리기 함수 ═══════════════
+
+function makeDeco(stage) {
+  const r = mulberry32(hash32('deco', stage.seed, stage.params.chapter));
+  return {
+    clouds: Array.from({ length: 6 }, () => ({ x: r.range(0, 1600), y: r.range(60, 300), s: r.range(0.6, 1.4), v: r.range(0.05, 0.15) })),
+    stars: Array.from({ length: 90 }, () => ({ x: r(), y: r() * 0.8, s: r.range(0.5, 2), t: r.range(0, 6) })),
+    hills: Array.from({ length: 7 }, (_, i) => ({ x: i * 280 + r.range(-60, 60), h: r.range(80, 200), w: r.range(240, 380) })),
+    ships: Array.from({ length: 3 }, () => ({ x: r.range(500, 1500), y: r.range(70, 220), s: r.range(0.4, 0.9), v: r.range(-0.15, 0.15) })),
+    planet: { x: r.range(1000, 1450), y: r.range(90, 200), r: r.range(40, 80), hue: r.int(0, 360) },
+  };
+}
+
+function drawSky(ctx, V, ch, deco, t) {
+  const g = ctx.createLinearGradient(0, 0, 0, V.ch);
+  g.addColorStop(0, ch.sky[0]);
+  g.addColorStop(1, ch.sky[1]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, V.cw, V.ch);
+  const dark = /^#[0-3]/.test(ch.sky[0]);
+  if (dark) {
+    for (const s of deco.stars) {
+      ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t / 500 + s.t);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(s.x * V.cw, s.y * V.ch, s.s, s.s);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawBackdrop(ctx, ch, deco, stage, t) {
+  const c = stage.params.chapter;
+  const dark = /^#[0-3]/.test(ch.sky[0]);
+  if (dark) {
+    const p = deco.planet;
+    const pg = ctx.createRadialGradient(p.x - p.r * 0.3, p.y - p.r * 0.3, p.r * 0.1, p.x, p.y, p.r);
+    pg.addColorStop(0, `hsl(${p.hue},70%,70%)`); pg.addColorStop(1, `hsl(${p.hue},60%,35%)`);
+    ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsla(${(p.hue + 40) % 360},80%,80%,.5)`; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 1.6, p.r * 0.35, -0.3, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    // 해/구름
+    ctx.fillStyle = c === 3 ? 'rgba(255,240,200,.9)' : 'rgba(255,255,255,.7)';
+    ctx.beginPath(); ctx.arc(1380, 120, c === 3 ? 60 : 44, 0, Math.PI * 2); ctx.fill();
+    for (const cl of deco.clouds) {
+      const x = ((cl.x + t * cl.v * 0.06) % 1800) - 100;
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.beginPath();
+      ctx.ellipse(x, cl.y, 50 * cl.s, 20 * cl.s, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + 30 * cl.s, cl.y - 12 * cl.s, 34 * cl.s, 22 * cl.s, 0, 0, Math.PI * 2);
+      ctx.ellipse(x - 28 * cl.s, cl.y - 6 * cl.s, 28 * cl.s, 16 * cl.s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // 외계 침공선 실루엣
+  for (const s of deco.ships) {
+    const x = s.x + Math.sin(t / 1500 + s.y) * 30, y = s.y + Math.sin(t / 900 + s.x) * 6;
+    ctx.save(); ctx.translate(x, y); ctx.scale(s.s, s.s);
+    ctx.fillStyle = dark ? 'rgba(180,160,255,.35)' : 'rgba(60,40,110,.18)';
+    ctx.beginPath(); ctx.ellipse(0, 0, 60, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, -10, 24, 16, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = 'rgba(255,240,120,.5)';
+    for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(i * 20, 4, 3, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+  }
+  // 먼 언덕
+  ctx.fillStyle = ch.groundDark;
+  ctx.globalAlpha = 0.35;
+  for (const h of deco.hills) {
+    ctx.beginPath();
+    ctx.ellipse(h.x, WORLD.groundY, h.w / 2, h.h, 0, Math.PI, 0);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawGround(ctx, ch, stage) {
+  const y = WORLD.groundY;
+  ctx.fillStyle = ch.groundDark;
+  ctx.fillRect(-2000, y, 6000, 800);
+  ctx.fillStyle = ch.ground;
+  ctx.fillRect(-2000, y, 6000, 14);
+  if (stage.hill > 0) {
+    ctx.fillStyle = ch.ground;
+    roundRect(ctx, stage.sling.x - 110, y - stage.hill, 220, stage.hill + 14, 12);
+    ctx.fill();
+  }
+}
+
+function drawPlatform(ctx, b) {
+  const w = b.bounds.max.x - b.bounds.min.x, h = b.bounds.max.y - b.bounds.min.y;
+  ctx.fillStyle = '#5E4B9A';
+  roundRect(ctx, b.position.x - w / 2, b.position.y - h / 2, w, h, 6); ctx.fill();
+  ctx.fillStyle = 'rgba(183,156,255,.8)';
+  ctx.fillRect(b.position.x - w / 2 + 6, b.position.y - 2, w - 12, 3);
+  // 부유 엔진 불꽃
+  ctx.fillStyle = 'rgba(127,227,255,.6)';
+  for (const dx of [-w / 3, w / 3]) {
+    ctx.beginPath(); ctx.moveTo(b.position.x + dx - 8, b.position.y + h / 2); ctx.lineTo(b.position.x + dx + 8, b.position.y + h / 2); ctx.lineTo(b.position.x + dx, b.position.y + h / 2 + 14 + Math.random() * 6); ctx.fill();
+  }
+}
+
+function drawSlingBack(ctx, sl, stage, lp) {
+  const baseY = WORLD.groundY - stage.hill;
+  ctx.strokeStyle = '#6E3B2C'; ctx.lineCap = 'round';
+  ctx.lineWidth = 14;
+  ctx.beginPath(); ctx.moveTo(sl.x, baseY); ctx.lineTo(sl.x, sl.y + 40); ctx.stroke();
+  ctx.lineWidth = 11;
+  ctx.beginPath(); ctx.moveTo(sl.x, sl.y + 42); ctx.lineTo(sl.x + 20, sl.y - 8); ctx.stroke();
+  if (lp) {
+    ctx.strokeStyle = '#4A2C22'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(sl.x + 20, sl.y - 6); ctx.lineTo(lp.x, lp.y); ctx.stroke();
+  }
+}
+
+function drawSlingFront(ctx, sl, lp) {
+  ctx.strokeStyle = '#9C5843'; ctx.lineCap = 'round'; ctx.lineWidth = 11;
+  ctx.beginPath(); ctx.moveTo(sl.x, sl.y + 42); ctx.lineTo(sl.x - 20, sl.y - 8); ctx.stroke();
+  if (lp) {
+    ctx.strokeStyle = '#4A2C22'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(sl.x - 20, sl.y - 6); ctx.lineTo(lp.x, lp.y); ctx.stroke();
+  }
+}
+
+function drawBlock(ctx, b) {
+  const d = b.game, m = MATERIALS[d.mat];
+  ctx.save();
+  ctx.translate(b.position.x, b.position.y);
+  ctx.rotate(b.angle);
+  const w = d.w, h = d.h;
+  ctx.globalAlpha = m.alpha || 1;
+  ctx.fillStyle = m.fill;
+  roundRect(ctx, -w / 2, -h / 2, w, h, 3); ctx.fill();
+  ctx.lineWidth = 2.5; ctx.strokeStyle = m.edge; ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (d.mat === 'wood') {
+    ctx.strokeStyle = 'rgba(110,59,44,.35)'; ctx.lineWidth = 1.5;
+    const long = w > h;
+    for (let i = 1; i < 3; i++) {
+      ctx.beginPath();
+      if (long) { ctx.moveTo(-w / 2 + 4, -h / 2 + (h * i) / 3); ctx.lineTo(w / 2 - 4, -h / 2 + (h * i) / 3); }
+      else { ctx.moveTo(-w / 2 + (w * i) / 3, -h / 2 + 4); ctx.lineTo(-w / 2 + (w * i) / 3, h / 2 - 4); }
+      ctx.stroke();
+    }
+  } else if (d.mat === 'ice') {
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-w / 2 + 4, -h / 2 + 6); ctx.lineTo(-w / 2 + Math.min(w, h) * 0.5, -h / 2 + 4); ctx.stroke();
+  } else if (d.mat === 'iron') {
+    ctx.fillStyle = '#5E6A75';
+    for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.beginPath(); ctx.arc(x * (w / 2 - 5), y * (h / 2 - 5), 2, 0, Math.PI * 2); ctx.fill(); }
+  } else if (d.mat === 'alloy') {
+    ctx.strokeStyle = m.glow; ctx.lineWidth = 2; ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300 + d.seed);
+    ctx.beginPath();
+    if (w > h) { ctx.moveTo(-w / 2 + 6, 0); ctx.lineTo(w / 2 - 6, 0); } else { ctx.moveTo(0, -h / 2 + 6); ctx.lineTo(0, h / 2 - 6); }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  // 금 (체력 비율)
+  const ratio = d.hp / d.maxHp;
+  if (ratio < 0.7) {
+    const r = mulberry32(d.seed);
+    ctx.strokeStyle = 'rgba(30,20,15,.55)'; ctx.lineWidth = 1.5;
+    const n = ratio < 0.35 ? 3 : 1;
+    for (let i = 0; i < n; i++) {
+      let x = r.range(-w / 2, w / 2), y = r.range(-h / 2, h / 2);
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let k = 0; k < 3; k++) { x += r.range(-10, 10); y += r.range(-10, 10); ctx.lineTo(clamp(x, -w / 2, w / 2), clamp(y, -h / 2, h / 2)); }
+      ctx.stroke();
+    }
+  }
+  if (d.hitFlash > 0) { ctx.globalAlpha = d.hitFlash * 0.5; ctx.fillStyle = '#FFFFFF'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.globalAlpha = 1; }
+  ctx.restore();
+}
+
+function drawAlien(ctx, b, t) {
+  const d = b.game, A = ALIENS[d.type], r = A.r;
+  const x = b.position.x, y = b.position.y;
+  ctx.save();
+  ctx.translate(x, y);
+  if (d.type === 'drone') {
+    ctx.rotate(b.angle * 0.3);
+    ctx.fillStyle = A.dark; ctx.beginPath(); ctx.ellipse(0, 4, r * 1.35, r * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(127,227,255,.55)'; ctx.beginPath(); ctx.arc(0, -2, r * 0.75, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#8BE04E'; ctx.beginPath(); ctx.arc(0, -2, r * 0.42, 0, Math.PI * 2); ctx.fill();
+    eye(ctx, 0, -4, r * 0.22, -1);
+    for (let i = -1; i <= 1; i++) { ctx.fillStyle = Math.sin(t / 150 + i) > 0 ? '#FFE45C' : '#FF4A4A'; ctx.beginPath(); ctx.arc(i * r * 0.7, 8, 3, 0, Math.PI * 2); ctx.fill(); }
+  } else if (d.type === 'robot') {
+    ctx.rotate(b.angle);
+    ctx.fillStyle = A.color; roundRect(ctx, -r, -r, r * 2, r * 2, 8); ctx.fill();
+    ctx.strokeStyle = A.dark; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#2E211C'; roundRect(ctx, -r * 0.75, -r * 0.4, r * 1.5, r * 0.55, 5); ctx.fill();
+    ctx.fillStyle = '#FF4A4A'; ctx.fillRect(-r * 0.6 + ((Math.sin(t / 300) + 1) / 2) * r * 0.9, -r * 0.25, r * 0.3, r * 0.22);
+    ctx.strokeStyle = A.dark; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(0, -r - 10); ctx.stroke();
+    ctx.fillStyle = '#FF4A4A'; ctx.beginPath(); ctx.arc(0, -r - 12, 4, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // 슬라임 / 보스: 출렁이는 덩어리
+    const wob = d.type === 'boss' ? 3 : 2;
+    ctx.fillStyle = A.color;
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const rr = r + Math.sin(a * 3 + t / 200 + d.phase) * wob;
+      const px = Math.cos(a) * rr, py = Math.sin(a) * rr * (a > 0 && a < Math.PI ? 0.92 : 1);
+      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.45, r * 0.25, r * 0.15, -0.5, 0, Math.PI * 2); ctx.fill();
+    if (d.type === 'boss') {
+      // 왕관 가시 + 세 눈
+      ctx.fillStyle = A.dark;
+      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 18 - 9, -r + 6); ctx.lineTo(i * 18, -r - 18 - (i === 0 ? 10 : 0)); ctx.lineTo(i * 18 + 9, -r + 6); ctx.fill(); }
+      eye(ctx, -r * 0.4, -r * 0.1, r * 0.2, -1); eye(ctx, r * 0.4, -r * 0.1, r * 0.2, -1); eye(ctx, 0, -r * 0.42, r * 0.26, -1);
+      ctx.strokeStyle = A.dark; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, r * 0.3, r * 0.3, 0.2, Math.PI - 0.2); ctx.stroke();
+    } else {
+      ctx.strokeStyle = A.dark; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-6, -r + 2); ctx.quadraticCurveTo(-12, -r - 10, -14, -r - 14); ctx.moveTo(6, -r + 2); ctx.quadraticCurveTo(12, -r - 10, 14, -r - 14); ctx.stroke();
+      ctx.fillStyle = A.dark; ctx.beginPath(); ctx.arc(-14, -r - 15, 3.5, 0, Math.PI * 2); ctx.arc(14, -r - 15, 3.5, 0, Math.PI * 2); ctx.fill();
+      eye(ctx, 0, -r * 0.15, r * 0.36, -1);
+      ctx.strokeStyle = A.dark; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-7, r * 0.45); ctx.lineTo(-3, r * 0.38); ctx.lineTo(1, r * 0.45); ctx.lineTo(5, r * 0.38); ctx.stroke();
+    }
+  }
+  if (d.hitFlash > 0) { ctx.globalAlpha = d.hitFlash * 0.6; ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.restore();
+  // 체력 바
+  if (d.hp < d.maxHp || d.type === 'boss') {
+    const w = d.type === 'boss' ? 140 : 40, ratio = clamp(d.hp / d.maxHp, 0, 1);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; roundRect(ctx, x - w / 2, y - r - (d.type === 'boss' ? 44 : 30), w, 7, 3); ctx.fill();
+    ctx.fillStyle = ratio > 0.5 ? '#7CC96B' : ratio > 0.25 ? '#FFC34A' : '#FF4A4A';
+    roundRect(ctx, x - w / 2 + 1, y - r - (d.type === 'boss' ? 43 : 29), (w - 2) * ratio, 5, 2); ctx.fill();
+  }
+}
+
+function eye(ctx, x, y, r, look = 0) {
+  ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2E211C'; ctx.beginPath(); ctx.arc(x + look * r * 0.35, y + r * 0.1, r * 0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(x + look * r * 0.35 - r * 0.15, y - r * 0.1, r * 0.17, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawTrail(ctx, p) {
+  const col = p.dashUntil ? (p.look.trail || '#FFFFFF') : p.look.trail;
+  ctx.save();
+  for (let i = 0; i < p.trail.length; i++) {
+    const q = p.trail[i];
+    ctx.globalAlpha = (i / p.trail.length) * 0.5;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(q.x, q.y, p.r * (0.3 + (0.6 * i) / p.trail.length), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// 공룡볼 — 둥글고 통통한 코코비 공룡
+export function drawDino(ctx, x, y, r, angle, look, opts = {}) {
+  ctx.save();
+  ctx.translate(x, y);
+  // 오라 (크리티컬/울트라)
+  if (look.aura || opts.dash) {
+    const pulse = 1 + 0.08 * Math.sin((opts.time || 0) / 150);
+    const g = ctx.createRadialGradient(0, 0, r * 0.8, 0, 0, r * 1.7 * pulse);
+    g.addColorStop(0, (look.aura || '#FFFFFF') + 'AA'); g.addColorStop(1, (look.aura || '#FFFFFF') + '00');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 1.7 * pulse, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.rotate(angle);
+  // 꼬리
+  ctx.fillStyle = look.color;
+  ctx.beginPath(); ctx.moveTo(-r * 0.8, r * 0.1); ctx.quadraticCurveTo(-r * 1.45, r * 0.15, -r * 1.35, -r * 0.25); ctx.quadraticCurveTo(-r * 1.05, -r * 0.05, -r * 0.75, -r * 0.3); ctx.fill();
+  // 등 가시
+  ctx.fillStyle = look.spike;
+  for (const deg of [-150, -122, -94]) {
+    const a = (deg * Math.PI) / 180;
+    const bx = Math.cos(a) * r * 0.92, by = Math.sin(a) * r * 0.92;
+    const tx = Math.cos(a) * r * 1.38, ty = Math.sin(a) * r * 1.38;
+    const n = { x: -Math.sin(a) * r * 0.2, y: Math.cos(a) * r * 0.2 };
+    ctx.beginPath(); ctx.moveTo(bx + n.x, by + n.y); ctx.quadraticCurveTo(tx, ty, tx, ty); ctx.lineTo(bx - n.x, by - n.y); ctx.closePath(); ctx.fill();
+  }
+  // 몸
+  ctx.fillStyle = look.color;
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip();
+  if (look.stripes) { ctx.fillStyle = look.stripes; for (let i = -1; i <= 1; i++) ctx.fillRect(-r * 0.2 + i * r * 0.55, -r, r * 0.2, r * 2); }
+  if (look.dots) { ctx.fillStyle = look.dots; for (const [dx, dy] of [[-0.5, -0.5], [-0.1, -0.7], [-0.6, 0.1], [0.1, -0.35]]) { ctx.beginPath(); ctx.ellipse(dx * r, dy * r, r * 0.07, r * 0.1, 0.4, 0, Math.PI * 2); ctx.fill(); } }
+  // 배
+  ctx.fillStyle = look.belly;
+  ctx.beginPath(); ctx.ellipse(r * 0.18, r * 0.42, r * 0.62, r * 0.5, -0.15, 0, Math.PI * 2); ctx.fill();
+  // 아래 그림자
+  ctx.fillStyle = 'rgba(0,0,0,.12)';
+  ctx.beginPath(); ctx.arc(0, r * 0.25, r * 1.05, 0.15, Math.PI - 0.15); ctx.fill();
+  ctx.restore();
+  // 하이라이트
+  ctx.fillStyle = 'rgba(255,255,255,.35)';
+  ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.5, r * 0.28, r * 0.16, -0.6, 0, Math.PI * 2); ctx.fill();
+  // 눈
+  for (const [ex, ey] of [[r * 0.12, -r * 0.22], [r * 0.55, -r * 0.18]]) {
+    ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.ellipse(ex, ey, r * 0.2, r * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2E211C'; ctx.beginPath(); ctx.ellipse(ex + r * 0.05, ey + r * 0.03, r * 0.12, r * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(ex + r * 0.01, ey - r * 0.04, r * 0.05, 0, Math.PI * 2); ctx.fill();
+  }
+  // 볼터치 · 입
+  ctx.fillStyle = 'rgba(255,120,140,.45)';
+  ctx.beginPath(); ctx.ellipse(r * 0.7, r * 0.12, r * 0.13, r * 0.08, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-r * 0.05, r * 0.1, r * 0.12, r * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2E211C'; ctx.lineWidth = Math.max(1.5, r * 0.07); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(r * 0.38, r * 0.12, r * 0.13, 0.2, Math.PI - 0.2); ctx.stroke();
+  drawHat(ctx, r, look.hat);
+  ctx.restore();
+}
+
+function drawHat(ctx, r, hat) {
+  if (!hat) return;
+  ctx.save();
+  if (hat === 'goggle') {
+    ctx.fillStyle = '#6E3B2C'; ctx.fillRect(-r * 0.95, -r * 0.62, r * 1.9, r * 0.16);
+    for (const gx of [r * 0.05, r * 0.5]) { ctx.fillStyle = '#9AA6B2'; ctx.beginPath(); ctx.arc(gx, -r * 0.6, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#BFE8FF'; ctx.beginPath(); ctx.arc(gx, -r * 0.6, r * 0.13, 0, Math.PI * 2); ctx.fill(); }
+  } else if (hat === 'helmet') {
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3; ctx.fillStyle = 'rgba(200,235,255,.25)';
+    ctx.beginPath(); ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.ellipse(r * 0.4, -r * 0.75, r * 0.25, r * 0.1, 0.5, 0, Math.PI * 2); ctx.fill();
+  } else if (hat === 'ribbon') {
+    ctx.fillStyle = '#FF4A86';
+    ctx.beginPath(); ctx.moveTo(r * 0.2, -r * 0.95); ctx.lineTo(-r * 0.25, -r * 1.3); ctx.lineTo(-r * 0.2, -r * 0.7); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(r * 0.2, -r * 0.95); ctx.lineTo(r * 0.65, -r * 1.3); ctx.lineTo(r * 0.6, -r * 0.7); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(r * 0.2, -r * 0.95, r * 0.12, 0, Math.PI * 2); ctx.fill();
+  } else if (hat === 'cap') {
+    ctx.fillStyle = '#FF4A4A'; ctx.beginPath(); ctx.arc(r * 0.1, -r * 0.7, r * 0.55, Math.PI, 0); ctx.fill();
+    ctx.fillRect(r * 0.1, -r * 0.75, r * 0.85, r * 0.12);
+  } else if (hat === 'star') {
+    star(ctx, r * 0.15, -r * 1.05, r * 0.35, '#FFD34A');
+  } else if (hat === 'crown') {
+    ctx.fillStyle = '#FFD34A';
+    ctx.beginPath(); ctx.moveTo(-r * 0.4, -r * 0.82); ctx.lineTo(-r * 0.45, -r * 1.25); ctx.lineTo(-r * 0.15, -r * 1.02); ctx.lineTo(r * 0.12, -r * 1.35); ctx.lineTo(r * 0.38, -r * 1.02); ctx.lineTo(r * 0.68, -r * 1.25); ctx.lineTo(r * 0.62, -r * 0.82); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#FF4A4A'; ctx.beginPath(); ctx.arc(r * 0.12, -r * 0.95, r * 0.07, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function star(ctx, x, y, r, color) {
+  ctx.fillStyle = color; ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill();
+}
+
+function drawParticles(ctx, ps) {
+  for (const p of ps) {
+    const a = p.life / p.max;
+    ctx.globalAlpha = Math.min(1, a * 1.5);
+    if (p.type === 'circle') { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (0.5 + a * 0.5), 0, Math.PI * 2); ctx.fill(); }
+    else if (p.type === 'rect') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore(); }
+    else if (p.type === 'ring') { ctx.strokeStyle = p.color; ctx.lineWidth = 6 * a; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.stroke(); }
+    else if (p.type === 'text') {
+      ctx.font = `900 ${p.size}px Nunito, "Noto Sans KR", sans-serif`; ctx.textAlign = 'center';
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(46,33,28,.8)'; ctx.strokeText(p.text, p.x, p.y);
+      ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}

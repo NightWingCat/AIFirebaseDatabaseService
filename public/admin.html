@@ -4,60 +4,117 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
-  <title>kg-jsy-firebasedb — 관리자</title>
+  <title>코코비 수호대 — 관리자</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Nunito:wght@800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
 </head>
 <body>
   <header>
-    <span class="brand">kg-jsy-firebasedb <span class="badge">관리자</span></span>
+    <span class="brand">코코비 수호대 <span class="badge">관리자</span></span>
     <div id="who" class="who"></div>
   </header>
 
   <main id="page" hidden>
-    <div class="card wide">
-      <div class="eyebrow">Admin</div>
-      <h1>관리자 페이지</h1>
-      <p class="note"><a href="/service.html">서비스 이용하기 →</a></p>
-      <div class="placeholder">관리자 콘텐츠 영역 (임시)</div>
-    </div>
+    <nav class="tabs-nav">
+      <button data-tab="curve" class="on">난이도 곡선</button>
+      <button data-tab="rank">랭킹 · 런 기록</button>
+      <button data-tab="users">사용자</button>
+      <a class="btn small-link" href="/service.html">게임으로 →</a>
+    </nav>
 
-    <div class="card wide" style="margin-top:16px">
-      <h2>로그인한 사용자 <span id="count" class="badge"></span></h2>
-      <p class="note">Firestore <code>users</code> 컬렉션 (DB 연결 확인용)</p>
-      <div class="tbl-wrap" style="margin-top:12px">
-        <table>
-          <thead><tr><th>이메일</th><th>이름</th><th>마지막 로그인</th></tr></thead>
-          <tbody id="users"></tbody>
-        </table>
+    <!-- 난이도 곡선 -->
+    <section id="tab-curve">
+      <div class="card wide">
+        <div class="head-row">
+          <div>
+            <div class="eyebrow">Difficulty curve · config/difficulty</div>
+            <h1>스테이지 난이도 곡선</h1>
+            <p class="note">계수를 바꾸면 아래 그래프가 바로 바뀌고, <b>저장</b>하면 플레이 중인 모든 유저에게 <b>다음 스테이지부터 즉시</b> 적용됩니다.</p>
+          </div>
+          <div class="save-box">
+            <div class="row">
+              <button id="btn-save" class="primary">저장 (즉시 반영)</button>
+              <button id="btn-revert">DB 값으로 되돌리기</button>
+              <button id="btn-default">기본값</button>
+            </div>
+            <p id="save-msg" class="msg"></p>
+          </div>
+        </div>
+
+        <div class="formula">
+          <code>적 체력(s) = base × (1 + linear·(s−1) + power·(s−1)<sup>exp</sup>) × W(챕터) × (1 + sawtooth·(p−0.5)) × (보스 ? hpMult : 1)</code>
+          <span class="note">p = 챕터 안 위치(0~1) · W = 챕터 가중치 · 자세한 식은 docs/DESIGN.md §4</span>
+        </div>
+
+        <div id="form" class="param-grid"></div>
       </div>
-    </div>
+
+      <div class="card wide" style="margin-top:16px">
+        <div class="head-row">
+          <h2>곡선 미리보기</h2>
+          <div class="row">
+            <label class="inline">스테이지 1 ~ <input id="range" type="number" min="10" max="200" value="50" /></label>
+            <button id="btn-table" class="small">표로 보기</button>
+          </div>
+        </div>
+        <div id="charts" class="charts"></div>
+        <div id="table-wrap" class="tbl-wrap" hidden></div>
+        <div id="tip" class="tip" hidden></div>
+      </div>
+
+      <div class="card wide" style="margin-top:16px">
+        <h2>스테이지별 덮어쓰기 (overrides)</h2>
+        <p class="note">특정 스테이지만 계산값 대신 이 값을 씁니다. 빈칸은 계산값 그대로.</p>
+        <div class="tbl-wrap" style="margin-top:10px">
+          <table class="ov-table">
+            <thead><tr><th>스테이지</th><th>적 체력</th><th>구조물 내구</th><th>외계인 수</th><th>구조물 수</th><th>골드</th><th>발사 수</th><th></th></tr></thead>
+            <tbody id="ov-rows"></tbody>
+          </table>
+        </div>
+        <div class="row" style="margin-top:10px"><button id="ov-add" class="small">+ 스테이지 추가</button></div>
+      </div>
+
+      <div class="card wide" style="margin-top:16px">
+        <h2>스테이지 미리 플레이</h2>
+        <p class="note">저장된 곡선으로 해당 스테이지를 바로 열어 봅니다 (기록은 남지 않음). 같은 시드 = 같은 맵.</p>
+        <div class="row" style="margin-top:10px">
+          <label class="inline">스테이지 <input id="pv-stage" type="number" min="1" value="10" /></label>
+          <label class="inline">시드 <input id="pv-seed" type="number" min="1" value="12345" /></label>
+          <button id="pv-go" class="primary small">새 탭에서 열기</button>
+        </div>
+      </div>
+
+      <div class="card wide" style="margin-top:16px">
+        <h2>변경 기록</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>시각</th><th>관리자</th><th>요약</th></tr></thead><tbody id="history"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- 랭킹 · 런 -->
+    <section id="tab-rank" hidden>
+      <div class="card wide">
+        <h2>랭킹 (최고 스테이지 순)</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>#</th><th>이름</th><th>최고 스테이지</th><th>최고 점수</th><th>처치</th><th>스킨</th></tr></thead><tbody id="rank-rows"></tbody></table></div>
+      </div>
+      <div class="card wide" style="margin-top:16px">
+        <h2>최근 런 30개</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>종료</th><th>이름</th><th>도달</th><th>점수</th><th>처치</th><th>골드</th><th>카드</th><th>결과</th></tr></thead><tbody id="run-rows"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- 사용자 -->
+    <section id="tab-users" hidden>
+      <div class="card wide">
+        <h2>로그인한 사용자 <span id="count" class="badge"></span></h2>
+        <div class="tbl-wrap" style="margin-top:12px">
+          <table><thead><tr><th>이메일</th><th>이름</th><th>마지막 로그인</th></tr></thead><tbody id="users"></tbody></table>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <script type="module">
-    import { ready, db, checkAdmin, renderWho } from '/js/auth.js';
-    import { collection, getDocs, orderBy, query, limit } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-
-    const u = await ready;
-    if (!u) location.replace('/');
-    else if (!(await checkAdmin())) location.replace('/service.html'); // 관리자가 아니면 서비스로
-    else {
-      renderWho(document.getElementById('who'), u);
-      document.getElementById('page').hidden = false;
-
-      const snap = await getDocs(query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(200)));
-      document.getElementById('count').textContent = snap.size;
-      const tbody = document.getElementById('users');
-      snap.forEach((d) => {
-        const x = d.data();
-        const tr = document.createElement('tr');
-        [x.email, x.name, x.lastLoginAt?.toDate().toLocaleString('ko-KR') || '-'].forEach((v) => {
-          const td = document.createElement('td'); td.textContent = v || ''; tr.append(td);
-        });
-        tbody.append(tr);
-      });
-    }
-  </script>
+  <script type="module" src="/js/admin.js"></script>
 </body>
 </html>

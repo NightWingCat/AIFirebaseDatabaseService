@@ -1,0 +1,423 @@
+// 게임 화면 흐름 — 메뉴 · 런(로그라이크) · 카드 선택 · 결과 · 스킨/뽑기 · 랭킹 · 훈장 · Slack
+import { ready, checkAdmin, logout } from '../auth.js';
+import { Game, drawDino } from './engine.js';
+import { generateStage } from './stagegen.js';
+import { mergeDifficulty, stageParams } from './difficulty.js';
+import { mulberry32, hash32, randomSeed } from './rng.js';
+import {
+  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
+} from './data.js';
+import {
+  watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchDaily, createSlackLinkCode, shareToSlack, skinCount,
+} from './db.js';
+
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => Math.round(n).toLocaleString('ko-KR');
+const OVERLAYS = ['ov-menu', 'ov-cards', 'ov-result', 'ov-skins', 'ov-rank', 'ov-ach', 'ov-slack', 'ov-intro'];
+const show = (id) => OVERLAYS.forEach((o) => ($(o).hidden = o !== id));
+const hideAll = () => OVERLAYS.forEach((o) => ($(o).hidden = true));
+const GAME_URL = 'https://kg-jsy-firebasedb.web.app';
+
+let toastTimer;
+function toast(msg, ms = 2400) {
+  $('toast').textContent = msg; $('toast').hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => ($('toast').hidden = true), ms);
+}
+
+// ── 부팅 ─────────────────────────────────────────
+const user = await ready;
+if (!user) location.replace('/');
+const isAdmin = await checkAdmin();
+let run = null;         // 진행 중인 런
+let currentLoadout = null;
+let selectedChar = 'lobi';
+let D = mergeDifficulty(null);
+let firstConfig = true;
+watchDifficulty((d) => {
+  D = d;
+  if (!firstConfig && run && !run.practice) toast('🛠️ 난이도 곡선이 갱신됐어요 — 다음 스테이지부터 적용');
+  firstConfig = false;
+});
+const pl = await loadPlayer();
+
+const game = new Game($('stage'), { onHud, onStageEnd });
+window.__game = game;
+
+$('m-admin').hidden = !isAdmin;
+buildPicker();
+idleScene();
+refreshMenu();
+show('ov-menu');
+$('loading').hidden = true;
+
+// 관리자 미리보기: service.html?stage=N&seed=S
+const qs = new URLSearchParams(location.search);
+if (isAdmin && qs.get('stage')) {
+  const s = Math.max(1, parseInt(qs.get('stage'), 10) || 1);
+  run = newRun(Number(qs.get('seed')) || randomSeed(), true);
+  run.stage = s;
+  playStage();
+}
+
+// ── 메뉴 ─────────────────────────────────────────
+function refreshMenu() {
+  $('menu-name').textContent = pl.name;
+  $('menu-best').textContent = pl.stats.bestStage;
+  $('menu-gold').textContent = fmt(pl.gold);
+  $('hud-gold').textContent = fmt(pl.gold);
+  $('m-resume').hidden = !run;
+  $('m-quit').hidden = !run;
+  $('m-start').textContent = run ? '🚀 새로 출격 (현재 런 포기)' : '🚀 출격 (1스테이지부터)';
+}
+
+function idleScene() {
+  // 메뉴 뒤 배경으로 1스테이지 풍경을 보여 준다
+  const st = generateStage(20261202, 1, D);
+  game.start(st, { mods: freshMods(), skins: equippedSkins(), shots: 3, charId: selectedChar });
+  game.paused = false;
+  setPlayUi(false);
+}
+
+$('m-start').onclick = () => {
+  if (run && !run.practice && !confirmQuit()) return;
+  run = newRun(randomSeed(), false);
+  playStage();
+};
+$('m-resume').onclick = () => { hideAll(); game.paused = false; };
+$('m-quit').onclick = () => { if (run) endRun('quit'); };
+$('btn-pause').onclick = () => { game.paused = true; refreshMenu(); show('ov-menu'); };
+$('m-logout').onclick = () => logout();
+$('m-skins').onclick = () => openSkins();
+$('m-rank').onclick = () => openRank('daily');
+$('m-ach').onclick = () => openAch();
+$('m-slack').onclick = () => { $('slack-msg').textContent = ''; show('ov-slack'); };
+document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { refreshMenu(); show('ov-menu'); }));
+const confirmQuit = () => true; // 런 도중 새 출격 = 현재 런 포기 (기록은 정산)
+
+// ── 런 ───────────────────────────────────────────
+function newRun(seed, practice) {
+  return {
+    seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], mods: freshMods(), bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
+    startedAt: Date.now(), practice,
+  };
+}
+
+function equippedSkins() {
+  return Object.fromEntries(CHARACTERS.map((c) => {
+    const id = pl.equipped[c.id];
+    return [c.id, { skinId: id, level: pl.skins[id]?.level || 1 }];
+  }));
+}
+
+function playStage() {
+  const P = stageParams(run.stage, D);
+  const chapterStart = run.stage === 1 || (run.stage - 1) % D.chapterLength === 0;
+  const go = () => {
+    hideAll();
+    const st = generateStage(run.seed, run.stage, D);
+    currentLoadout = { mods: run.mods, skins: equippedSkins(), shots: P.shots + run.mods.extraShots, charId: selectedChar };
+    game.start(st, currentLoadout);
+    game.paused = false;
+    setPlayUi(true);
+    $('hud-gold').textContent = `+${fmt(run.gold)}`; // 이번 런에서 번 골드 (런 종료 시 적립)
+    $('hud-stage').textContent = `STAGE ${run.stage}`;
+    $('hud-chapter').textContent = `${chapterInfo(P.chapter).name}${P.boss ? ' · 👾 보스' : ''}`;
+    if (P.boss) toast('⚠️ 보스 스테이지 — 모선 코어를 부숴라!', 3000);
+    else if (run.practice) toast(`🛠️ 관리자 미리보기 · 시드 ${run.seed}`, 3000);
+  };
+  if (chapterStart && !run.practice) {
+    const ch = chapterInfo(P.chapter);
+    $('intro-eyebrow').textContent = `CHAPTER ${P.chapter}`;
+    $('intro-title').textContent = ch.name;
+    $('intro-text').textContent = ch.intro;
+    $('intro-go').onclick = go;
+    game.paused = true;
+    show('ov-intro');
+  } else go();
+}
+
+function onStageEnd(res) {
+  if (!run) return; // 메뉴 배경 장면
+  const P = stageParams(run.stage, D);
+  run.score += res.score;
+  run.kills += res.kills;
+  run.bossKills += res.bossKills;
+  run.bestMultiKill = Math.max(run.bestMultiKill, res.bestMultiKill);
+  if (res.cleared && res.lastShotClear) run.lastShotClears++;
+  if (!res.cleared) { setTimeout(() => endRun('fail'), 600); return; }
+
+  const bonus = 1000 * run.stage + res.shotsLeft * 1500;
+  const gold = P.gold + res.shotsLeft * 10;
+  run.score += bonus;
+  run.gold += gold;
+  $('hud-score').textContent = fmt(run.score);
+  $('hud-gold').textContent = `+${fmt(run.gold)}`;
+  setTimeout(() => showCards(bonus, gold, res), 300);
+}
+
+function showCards(bonus, gold, res) {
+  setPlayUi(false);
+  $('clear-eyebrow').textContent = `STAGE ${run.stage} CLEAR`;
+  $('clear-title').textContent = run.stage % D.chapterLength === 0 ? '모선 코어 격파!' : '스테이지 클리어!';
+  $('clear-sub').textContent = `클리어 보너스 +${fmt(bonus)}점 · 🪙 +${gold} · 남은 발사 ${res.shotsLeft} · 누적 ${fmt(run.score)}점`;
+  const picks = drawCards();
+  const box = $('cards');
+  box.innerHTML = '';
+  const label = { growth: '캐릭터 성장', scale: '크기', power: '위력' };
+  for (const c of picks) {
+    const b = document.createElement('button');
+    b.className = `card${c.rare ? ' rare' : ''}`;
+    b.innerHTML = `<span class="ic">${c.icon}</span><span class="grp ${c.group}">${label[c.group]}${c.rare ? ' · 희귀' : ''}</span><b></b><p></p>`;
+    b.querySelector('b').textContent = c.name;
+    b.querySelector('p').textContent = c.desc;
+    b.onclick = () => {
+      c.apply(run.mods);
+      run.cards.push(c.id);
+      run.stage++;
+      playStage();
+    };
+    box.append(b);
+  }
+  $('mods-line').textContent = run.cards.length ? `보유 강화: ${run.cards.map((id) => CARD[id].name).join(' · ')}` : '';
+  show('ov-cards');
+}
+
+// 분류(성장/크기/위력)마다 1장씩, 희귀 15%
+function drawCards() {
+  const rng = mulberry32(hash32(run.seed, 'cards', run.stage));
+  return ['growth', 'scale', 'power'].map((g) => {
+    const rare = CARDS.filter((c) => c.group === g && c.rare);
+    const common = CARDS.filter((c) => c.group === g && !c.rare);
+    const pool = rare.length && rng.chance(0.15) ? rare : common;
+    return rng.pick(pool);
+  });
+}
+
+async function endRun(result) {
+  const r = run;
+  run = null;
+  game.paused = true;
+  setPlayUi(false);
+  const summary = {
+    seed: r.seed, stageReached: r.stage, score: r.score, kills: r.kills, goldEarned: r.gold, cards: r.cards, result,
+    startedAt: r.startedAt, bossKills: r.bossKills, bestMultiKill: r.bestMultiKill, lastShotClears: r.lastShotClears,
+  };
+  $('res-title').textContent = result === 'quit' ? '수호대 후퇴' : `STAGE ${r.stage}에서 귀환`;
+  $('res-stage').textContent = r.stage;
+  $('res-score').textContent = fmt(r.score);
+  $('res-kills').textContent = fmt(r.kills);
+  $('res-gold').textContent = `+${fmt(r.gold)}`;
+  $('res-record').hidden = true;
+  $('res-ach').innerHTML = '';
+  show('ov-result');
+  lastResult = summary;
+  if (r.practice) { $('res-ach').textContent = '관리자 미리보기 — 기록하지 않아요'; return; }
+  try {
+    const { newAch, prevBestStage } = await settleRun(pl, summary);
+    $('res-record').hidden = !(r.stage > prevBestStage && prevBestStage > 0);
+    for (const id of newAch) {
+      const s = document.createElement('span');
+      s.textContent = `${ACH[id].icon} ${ACH[id].name}`;
+      $('res-ach').append(s);
+    }
+    refreshMenu();
+  } catch (e) {
+    console.error(e);
+    toast(`기록 저장 실패: ${e.code || e.message}`, 4000);
+  }
+}
+let lastResult = null;
+
+$('res-retry').onclick = () => { run = newRun(randomSeed(), false); playStage(); };
+$('res-menu').onclick = () => { idleScene(); refreshMenu(); show('ov-menu'); };
+$('res-share').onclick = async () => {
+  if (!lastResult) return;
+  const text = `🦖 코코비 수호대: 스페이스 새총 — ${pl.name} 님이 STAGE ${lastResult.stageReached} 도달! ⭐ ${fmt(lastResult.score)}점 · 👾 ${lastResult.kills}마리 처치\n도전하기 👉 ${GAME_URL}`;
+  try {
+    const ok = await shareToSlack({ stage: lastResult.stageReached, score: lastResult.score, kills: lastResult.kills, kind: 'record' });
+    if (ok) { toast('💬 Slack 채널에 공유했어요!'); return; }
+    await navigator.clipboard.writeText(text);
+    toast('Slack 연동 서버 준비 전이라 공유 문구를 복사했어요 — 채널에 붙여넣기!', 3600);
+  } catch (e) { toast(e.message); }
+};
+
+// ── HUD · 캐릭터 선택 ───────────────────────────────
+function setPlayUi(on) {
+  $('hud').hidden = !on; $('shots').hidden = !on; $('picker').hidden = !on;
+  if (!on) $('btn-skill').hidden = true;
+}
+
+function buildPicker() {
+  const box = $('picker');
+  box.innerHTML = '';
+  for (const c of CHARACTERS) {
+    const b = document.createElement('button');
+    b.dataset.id = c.id;
+    b.title = `${c.name} — ${c.type}: ${c.skillDesc}`;
+    const cv = document.createElement('canvas');
+    cv.width = 96; cv.height = 88;
+    b.append(cv);
+    const sp = document.createElement('span');
+    sp.textContent = `${c.name} · ${c.skill}`;
+    b.append(sp);
+    b.onclick = () => { selectedChar = c.id; game.setChar(c.id); markPicker(); };
+    box.append(b);
+  }
+  paintPicker();
+  markPicker();
+}
+function paintPicker() {
+  for (const b of $('picker').children) {
+    const cv = b.querySelector('canvas'), ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    drawDino(ctx, 50, 48, 26, 0, SKIN[pl.equipped[b.dataset.id]], {});
+  }
+}
+function markPicker() { for (const b of $('picker').children) b.classList.toggle('on', b.dataset.id === selectedChar); }
+
+function onHud(h) {
+  if (!run) return;
+  $('hud-aliens').textContent = h.aliensLeft;
+  $('hud-score').textContent = fmt(run.score + h.score);
+  const total = currentLoadout?.shots || h.shotsLeft;
+  const shots = $('shots');
+  if (shots.children.length !== total) shots.innerHTML = '<span></span>'.repeat(total);
+  [...shots.children].forEach((s, i) => s.classList.toggle('used', i >= h.shotsLeft));
+  for (const b of $('picker').children) b.disabled = h.state !== 'aiming';
+  const skillBtn = $('btn-skill');
+  skillBtn.hidden = !h.skillReady;
+  if (h.skillReady) skillBtn.firstChild.textContent = CHAR[h.skillChar]?.skill || '스킬';
+}
+$('btn-skill').onclick = (e) => { e.stopPropagation(); game.useSkill(); };
+$('btn-skill').onpointerdown = (e) => e.stopPropagation();
+
+// ── 스킨 · 뽑기 ─────────────────────────────────────
+let skinTab = 'lobi';
+function openSkins() { renderSkins(); show('ov-skins'); }
+
+function renderSkins() {
+  $('sk-gold').textContent = fmt(pl.gold);
+  $('sk-gacha').disabled = pl.gold < GACHA_COST;
+  const tabs = $('sk-tabs');
+  tabs.innerHTML = '';
+  for (const c of CHARACTERS) {
+    const b = document.createElement('button');
+    const owned = skinsOf(c.id).filter((s) => pl.skins[s.id]).length;
+    b.textContent = `${c.name} ${owned}/5`;
+    b.className = c.id === skinTab ? 'on' : '';
+    b.onclick = () => { skinTab = c.id; renderSkins(); };
+    tabs.append(b);
+  }
+  const grid = $('sk-grid');
+  grid.innerHTML = '';
+  for (const s of skinsOf(skinTab)) {
+    const g = GRADE[s.grade];
+    const own = pl.skins[s.id];
+    const eq = pl.equipped[s.charId] === s.id;
+    const st = skinStats(s.id, own?.level || 1);
+    const el = document.createElement('div');
+    el.className = `skin${own ? '' : ' locked'}${eq ? ' equipped' : ''}`;
+    const cv = document.createElement('canvas'); cv.width = 220; cv.height = 184;
+    el.append(cv);
+    drawDino(cv.getContext('2d'), 110, 100, 52, 0, s, {});
+    el.insertAdjacentHTML('beforeend', `<span class="grade-badge" style="background:${g.color}">${g.name}</span><div class="nm"></div>
+      <div class="st">공격 +${Math.round(st.atk * 100)}% · 치명 +${Math.round(st.crit * 100)}%${st.skill ? ` · 스킬 +${Math.round(st.skill * 100)}%` : ''}${st.scale ? ` · 크기 +${Math.round(st.scale * 100)}%` : ''}<br>${own ? `Lv.${own.level}${eq ? ' · 장착 중' : ''}` : '미보유'}</div><div class="acts"></div>`);
+    el.querySelector('.nm').textContent = s.name;
+    const acts = el.querySelector('.acts');
+    const btn = (label, fn, primary, disabled) => {
+      const b = document.createElement('button'); b.textContent = label; if (primary) b.className = 'primary'; b.disabled = !!disabled;
+      b.onclick = async () => { b.disabled = true; try { await fn(); paintPicker(); renderSkins(); } catch (e) { toast(e.message); b.disabled = false; } };
+      acts.append(b);
+    };
+    if (own && !eq) btn('장착', () => equipSkin(pl, s.id), true);
+    if (own && own.level < MAX_SKIN_LEVEL) { const cost = enhanceCost(s, own.level); btn(`강화 ${fmt(cost)}G`, () => enhanceSkin(pl, s.id), false, pl.gold < cost); }
+    if (!own && g.price) btn(`구매 ${fmt(g.price)}G`, () => buySkin(pl, s.id), false, pl.gold < g.price);
+    grid.append(el);
+  }
+  $('menu-gold').textContent = fmt(pl.gold);
+}
+
+$('sk-gacha').onclick = async () => {
+  $('sk-gacha').disabled = true;
+  try {
+    const r = await gacha(pl);
+    const s = SKIN[r.skinId], g = GRADE[s.grade];
+    const cv = $('gacha-canvas'), ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    drawDino(ctx, 120, 108, 62, 0, s, {});
+    $('gacha-grade').textContent = g.name;
+    $('gacha-grade').style.background = g.color;
+    $('gacha-name').textContent = s.name;
+    $('gacha-kind').textContent = r.kind === 'new' ? '새 스킨 획득!' : r.kind === 'levelup' ? `중복! 레벨 업 → Lv.${r.level}` : '최대 레벨 중복 — 100G 돌려받았어요';
+    $('ov-gacha').hidden = false;
+    skinTab = s.charId;
+    renderSkins();
+    paintPicker();
+  } catch (e) { toast(e.message); }
+  $('sk-gacha').disabled = pl.gold < GACHA_COST;
+};
+$('gacha-ok').onclick = () => { $('ov-gacha').hidden = true; };
+
+// ── 랭킹 ─────────────────────────────────────────
+const RANK_TABS = [
+  { id: 'daily', label: '오늘', val: (r) => `${fmt(r.score)}점 · S${r.stage}` },
+  { id: 'bestStage', label: '최고 스테이지', val: (r) => `STAGE ${r.bestStage}` },
+  { id: 'bestScore', label: '최고 점수', val: (r) => `${fmt(r.bestScore)}점` },
+  { id: 'totalKills', label: '외계인 처치', val: (r) => `${fmt(r.totalKills)}마리` },
+  { id: 'skinRate', label: '스킨 수집률', val: (r) => `${Math.round((r.skinRate || 0) * 100)}% (${r.skinCount}/${SKINS.length})` },
+];
+async function openRank(tab) {
+  show('ov-rank');
+  const tabs = $('rk-tabs');
+  tabs.innerHTML = '';
+  for (const t of RANK_TABS) {
+    const b = document.createElement('button'); b.textContent = t.label; b.className = t.id === tab ? 'on' : '';
+    b.onclick = () => openRank(t.id); tabs.append(b);
+  }
+  const list = $('rk-list');
+  list.innerHTML = '<div class="empty">불러오는 중…</div>';
+  try {
+    const rows = tab === 'daily' ? await fetchDaily() : await fetchRankings(tab);
+    const def = RANK_TABS.find((t) => t.id === tab);
+    list.innerHTML = rows.length ? '' : '<div class="empty">아직 기록이 없어요. 첫 번째 수호대가 되어 보세요!</div>';
+    rows.forEach((r, i) => {
+      const row = document.createElement('div');
+      row.className = `rank-row${r.uid === pl.uid ? ' me' : ''}`;
+      row.innerHTML = `<span class="no">${['🥇', '🥈', '🥉'][i] || i + 1}</span><span class="nm"></span><span class="val"></span>`;
+      row.querySelector('.nm').textContent = r.name;
+      row.querySelector('.val').textContent = def.val(r);
+      list.append(row);
+    });
+  } catch (e) { list.innerHTML = `<div class="empty">랭킹을 불러오지 못했어요 (${e.code || e.message})</div>`; }
+}
+
+// ── 훈장 ─────────────────────────────────────────
+function openAch() {
+  $('ach-count').textContent = `${pl.achievements.size} / ${ACHIEVEMENTS.length}`;
+  const grid = $('ach-grid');
+  grid.innerHTML = '';
+  for (const a of ACHIEVEMENTS) {
+    const el = document.createElement('div');
+    el.className = `ach${pl.achievements.has(a.id) ? '' : ' locked'}`;
+    el.innerHTML = `<span class="ic">${a.icon}</span><div><b></b><span></span></div>`;
+    el.querySelector('b').textContent = a.name;
+    el.querySelector('div span').textContent = a.desc;
+    grid.append(el);
+  }
+  show('ov-ach');
+}
+
+// ── Slack ────────────────────────────────────────
+$('slack-gen').onclick = async () => {
+  $('slack-gen').disabled = true;
+  try {
+    const code = await createSlackLinkCode(pl);
+    $('slack-code').textContent = code;
+    $('slack-msg').textContent = `Slack에서 /cocobi link ${code} 를 입력하세요 (10분 유효).`;
+  } catch (e) { $('slack-msg').textContent = `코드 발급 실패: ${e.code || e.message}`; }
+  $('slack-gen').disabled = false;
+};
+$('slack-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(`🦖 코코비 수호대: 스페이스 새총 — 같이 외계인 막아요! 👉 ${GAME_URL}`); $('slack-msg').textContent = '게임 링크를 복사했어요.'; }
+  catch { $('slack-msg').textContent = GAME_URL; }
+};
