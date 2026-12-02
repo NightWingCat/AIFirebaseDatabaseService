@@ -25,11 +25,12 @@ export const CHAR = Object.fromEntries(CHARACTERS.map((c) => [c.id, c]));
 
 // ── 스킨 등급 (5단계) ───────────────────────────────
 export const GRADES = [
+// 스킨마다 자동 발동 효과(SKIN_FX)가 붙으면서 맨 능력치는 낮췄다 — 강함의 절반은 효과에서
   { id: 'normal',   name: '노말',     color: '#B5A79F', atk: 0.00, crit: 0.00, critMult: 0.0, skill: 0.00, scale: 0.00, rate: 0.45, price: 0 },
-  { id: 'rare',     name: '레어',     color: '#4AACFF', atk: 0.08, crit: 0.03, critMult: 0.1, skill: 0.00, scale: 0.00, rate: 0.30, price: 800 },
-  { id: 'medium',   name: '미디엄',   color: '#30A12F', atk: 0.15, crit: 0.06, critMult: 0.2, skill: 0.10, scale: 0.00, rate: 0.15, price: 2000 },
-  { id: 'ultra',    name: '울트라',   color: '#A45CFF', atk: 0.25, crit: 0.10, critMult: 0.3, skill: 0.20, scale: 0.05, rate: 0.08, price: 5000 },
-  { id: 'critical', name: '크리티컬', color: '#FF4A4A', atk: 0.40, crit: 0.15, critMult: 0.5, skill: 0.30, scale: 0.10, rate: 0.02, price: 12000 },
+  { id: 'rare',     name: '레어',     color: '#4AACFF', atk: 0.05, crit: 0.02, critMult: 0.1, skill: 0.00, scale: 0.00, rate: 0.30, price: 800 },
+  { id: 'medium',   name: '미디엄',   color: '#30A12F', atk: 0.10, crit: 0.04, critMult: 0.2, skill: 0.10, scale: 0.00, rate: 0.15, price: 2000 },
+  { id: 'ultra',    name: '울트라',   color: '#A45CFF', atk: 0.15, crit: 0.06, critMult: 0.3, skill: 0.15, scale: 0.03, rate: 0.08, price: 5000 },
+  { id: 'critical', name: '크리티컬', color: '#FF4A4A', atk: 0.22, crit: 0.08, critMult: 0.4, skill: 0.20, scale: 0.06, rate: 0.02, price: 12000 },
 ];
 export const GRADE = Object.fromEntries(GRADES.map((g) => [g.id, g]));
 
@@ -137,12 +138,40 @@ export const DUP_REFUND = 100;
 export const MAX_SKIN_LEVEL = 5;
 export const enhanceCost = (skin, level) => Math.max(150, Math.round(GRADE[skin.grade].price * 0.25)) * level;
 
-// 스킨 → 능력치 보너스
+// 스킨 → 능력치 보너스 (강화 레벨마다 공격 +3%)
 export function skinStats(skinId, level = 1) {
   const g = GRADE[SKIN[skinId]?.grade || 'normal'];
   return {
-    atk: g.atk + 0.04 * (level - 1), crit: g.crit, critMult: g.critMult, skill: g.skill, scale: g.scale,
+    atk: g.atk + 0.03 * (level - 1), crit: g.crit, critMult: g.critMult, skill: g.skill, scale: g.scale,
   };
+}
+
+// ── 스킨 자동 효과 — 의상 콘셉트 그대로, 조건이 되면 알아서 발동 (강화 레벨 L = 1~5 에 따라 세짐) ──
+export const SKIN_FX_INFO = {
+  launch_boost: { icon: '🚀', name: '발사 부스터', desc: (L) => `발사 직후 로켓 점화 — ${(0.5 + 0.1 * L).toFixed(1)}초 동안 빠르고 곧게 날아간다` },
+  radar:        { icon: '🚨', name: '사이렌 레이더', desc: (L) => `비행 내내 반경 ${130 + 20 * L} 안의 별 · 아이템을 끌어온다` },
+  hero_punch:   { icon: '🦸', name: '히어로 펀치', desc: (L) => `행성에 닿는 순간 펀치 충격파 — 핵 피해 +${18 + 4 * L}%` },
+  bats:         { icon: '🦇', name: '박쥐 분신', desc: (L, n) => `행성 근처에서 박쥐 ${n}마리가 갈라져 행성으로 돌진 (박쥐마다 핵 피해 ${25 + 3 * L}%)` },
+  magic_star:   { icon: '🎩', name: '매직 스타', desc: (L) => `발사할 때 모자에서 별이 쏟아져 별 파워 +${6 + 2 * L}%로 출발` },
+  bubble_shield:{ icon: '🫧', name: '비눗방울 방패', desc: (L) => `방어막·방벽에 ${L >= 4 ? 2 : 1}번까지 터지지 않고 퐁 튕겨 나온다` },
+  glide:        { icon: '🦢', name: '우아한 활강', desc: (L) => `중력 ${18 + 2 * L}% 덜 받아 더 멀리, 더 평평하게 난다` },
+};
+// 스킨 id → [효과, 옵션] 목록. 노말은 기본 의상이라 효과 없음, 크리티컬은 효과 2개
+const SKIN_FX = {
+  lobi_rare: [['launch_boost']], lobi_medium: [['radar']], lobi_ultra: [['hero_punch']], lobi_critical: [['bats', 3], ['launch_boost']],
+  coco_rare: [['launch_boost']], coco_medium: [['radar']], coco_ultra: [['hero_punch']], coco_critical: [['bats', 3], ['radar']],
+  papa_rare: [['magic_star']], papa_medium: [['bubble_shield']], papa_ultra: [['bats', 2]], papa_critical: [['bats', 3], ['magic_star']],
+  mama_rare: [['glide']], mama_medium: [['bubble_shield']], mama_ultra: [['bats', 2]], mama_critical: [['bats', 3], ['glide']],
+};
+// 장착 스킨의 효과 → { launch_boost: {L}, bats: {L, n}, ... }
+export function skinFx(skinId, level = 1) {
+  const out = {};
+  for (const [id, n] of SKIN_FX[skinId] || []) out[id] = { L: level, n: n || 0 };
+  return out;
+}
+// 화면 표시용 한 줄 설명
+export function skinFxLines(skinId, level = 1) {
+  return (SKIN_FX[skinId] || []).map(([id, n]) => { const f = SKIN_FX_INFO[id]; return { icon: f.icon, name: f.name, desc: f.desc(level, n) }; });
 }
 
 // ── 로그라이크 강화 카드 ─────────────────────────────

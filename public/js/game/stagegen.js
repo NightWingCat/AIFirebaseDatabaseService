@@ -10,6 +10,36 @@ import { MATERIALS, ALIENS } from './data.js';
 import { stageParams } from './difficulty.js';
 import { simulate, launchVel, wallContact, HIT_UNIT } from './flight.js';
 
+// ── 작전(미션) — 스테이지마다 콘셉이 바뀐다 ──
+//  classic 기본 · far 장거리 요격(멀리 있는 행성) · multi 다중 요격(행성 2~3개 전부) · bank 쿠션 작전(쿠션으로만 들어가는 길)
+export const MISSIONS = {
+  classic: { icon: '🪐', name: '행성 파괴', desc: '행성을 부숴라!' },
+  far: { icon: '🔭', name: '장거리 요격', desc: '아주 멀리 있는 행성을 맞혀라!' },
+  multi: { icon: '🎯', name: '다중 요격', desc: '행성을 전부 부숴라!' },
+  bank: { icon: '🎱', name: '쿠션 작전', desc: '쿠션에 튕겨서 넣어라!' },
+};
+export function missionOf(seed, s, boss) {
+  if (s <= 2) return 'classic';
+  if (boss) return 'classic';
+  if (s === 3) return 'multi'; // 일찍 한 번 맛보기
+  const cyc = ['far', 'multi', 'bank', 'classic'];
+  return cyc[(hash32(seed, 'mission') + s) % cyc.length];
+}
+
+// 행성 겉모습 — 같은 텍스처라도 색조 · 대기 · 고리 · 이름이 달라진다
+const BIOMES = [
+  { name: '용암 행성', tex: 'mars', tint: [18, 95, 55, 0.32], atm: 20 },
+  { name: '얼음 행성', tex: 'neptune', tint: [195, 90, 75, 0.3], atm: 190 },
+  { name: '독가스 행성', tex: 'jupiter', tint: [100, 85, 55, 0.34], atm: 95 },
+  { name: '사막 행성', tex: 'venus', tint: [40, 90, 60, 0.26], atm: 42 },
+  { name: '보석 행성', tex: 'uranus', tint: [285, 80, 65, 0.34], atm: 290 },
+  { name: '솜사탕 행성', tex: 'mercury', tint: [330, 85, 72, 0.36], atm: 330 },
+  { name: '고리 행성', tex: 'saturn', tint: [48, 70, 60, 0.12], atm: 50, ring: true },
+  { name: '정글 행성', tex: 'earth', tint: [140, 70, 45, 0.28], atm: 150 },
+  { name: '전기 행성', tex: 'neptune', tint: [230, 95, 60, 0.36], atm: 220 },
+  { name: '녹슨 행성', tex: 'mercury', tint: [15, 60, 40, 0.3], atm: 25 },
+];
+
 // 좌표계: 발사대(새총 받침) 바닥이 (0, 0), 위쪽이 -y. 카메라가 따라다니므로 월드 크기는 스테이지마다 다르다
 export const WORLD = { viewH: 900, homeR: 2600, slingH: 150 };
 
@@ -42,40 +72,89 @@ export function generateStage(seed, s, D) {
   const P = stageParams(s, D);
   const P1 = stageParams(1, D);
   const rng = mulberry32(hash32(seed, s, 'space'));
-  const lane = Math.min(5200, 2500 + 95 * (s - 1)) + (P.boss ? 500 : 0);
+  const mission = missionOf(seed, s, P.boss);
+  let lane = Math.min(5200, 2500 + 95 * (s - 1)) + (P.boss ? 500 : 0);
+  if (mission === 'far') lane = Math.min(6300, Math.round(lane * 1.45 + 300));
 
-  // ── 침공군 행성 ──
+  // ── 침공군 행성(들) ──
   let R = Math.min(520, 225 + 5 * (s - 1) + 14 * P.structures);
   if (P.boss) R = Math.min(640, R * 1.28);
-  const coreR = Math.max(58, Math.round(R * 0.26));
-  const planet = {
-    x: lane, y: -Math.round(rng.range(260, 680)), R, coreR,
-    tex: planetTexOf(P.chapter), ring: planetTexOf(P.chapter) === 'saturn' || (P.boss && rng.chance(0.5)),
-    boss: P.boss, rings: [],
-  };
-  const thick = 54;
-  const n = Math.max(2, Math.floor((R - coreR) / thick));
-  const step = (R - coreR) / n;
-  for (let i = 0; i < n; i++) {
-    const r1 = R - i * step, r0 = r1 - step;
-    const depth = i / Math.max(1, n - 1);
-    const mats = P.materials;
-    const mat = i === 0 ? mats[0] : mats[Math.min(mats.length - 1, Math.floor(depth * mats.length + rng.range(-0.3, 0.6)))] || mats[0];
-    const sectors = Math.max(8, Math.round((2 * Math.PI * (r0 + r1) / 2) / 62));
-    const hp = Math.round(34 * P.blockHp * matHp(mat) * (1 + depth * 0.5) * (P.boss ? 1.25 : 1));
-    planet.rings.push({ r0, r1, sectors, mat, hp });
-  }
+  if (mission === 'far') R = Math.round(R * 0.85);
   // 핵: 필요한 명중 수 × 한 발 피해 × 아이템 요구 × 성장(런 카드로 강해지는 만큼)
-  const need = hitsNeeded(P);
   const growth = Math.sqrt(Math.max(1, P.blockHp / Math.max(0.01, P1.blockHp)));
-  planet.coreHp = Math.round(HIT_UNIT * (need - 0.35) * itemNeed(P) * growth);
+  let need = hitsNeeded(P);
+  const nPl = mission === 'multi' ? Math.min(P.shots - 1, s >= 9 ? 3 : 2) : 1;
+  if (nPl > 1) need = Math.max(need, nPl);
+  // 명중 수를 행성마다 나눠 준다 (각각 최소 1발)
+  const hitsOf = Array.from({ length: nPl }, (_, k) => Math.floor(need / nPl) + (k < need % nPl ? 1 : 0));
+  const bOff = rng.int(0, BIOMES.length - 1);
+  const makePlanet = (k, x, y, PR) => {
+    const bio = BIOMES[(bOff + s + k * 3) % BIOMES.length];
+    const coreR = Math.max(40, Math.round(PR * 0.26));
+    const pl = {
+      x: Math.round(x), y: Math.round(y), R: PR, coreR,
+      tex: bio.tex, tint: bio.tint, atm: bio.atm, biome: bio.name,
+      ring: !!bio.ring || (P.boss && rng.chance(0.5)), boss: P.boss && k === 0, rings: [],
+    };
+    const thick = 54;
+    const n = Math.max(2, Math.floor((PR - coreR) / thick));
+    const step = (PR - coreR) / n;
+    for (let i = 0; i < n; i++) {
+      const r1 = PR - i * step, r0 = r1 - step;
+      const depth = i / Math.max(1, n - 1);
+      const mats = P.materials;
+      const mat = i === 0 ? mats[0] : mats[Math.min(mats.length - 1, Math.floor(depth * mats.length + rng.range(-0.3, 0.6)))] || mats[0];
+      const sectors = Math.max(8, Math.round((2 * Math.PI * (r0 + r1) / 2) / 62));
+      const hp = Math.round(34 * P.blockHp * matHp(mat) * (1 + depth * 0.5) * (P.boss ? 1.25 : 1));
+      pl.rings.push({ r0, r1, sectors, mat, hp });
+    }
+    pl.coreHp = Math.round(HIT_UNIT * (hitsOf[k] - 0.35) * itemNeed(P) * growth);
+    pl.hits = hitsOf[k];
+    return pl;
+  };
+  const planets = [];
+  if (nPl === 1) planets.push(makePlanet(0, lane, -rng.range(260, 680), R));
+  else {
+    // 다중 요격: 작은 행성들을 가깝게 · 멀리, 높게 · 낮게 흩어 놓는다 (서로 안 겹치게)
+    const PR = Math.max(170, Math.round(R * (nPl === 2 ? 0.7 : 0.6)));
+    const xs = nPl === 2 ? [0.62, 1.0] : [0.5, 0.78, 1.06];
+    const ys = nPl === 2 ? (rng.chance(0.5) ? [-1100, -300] : [-250, -1000]) : rng.chance(0.5) ? [-200, -1150, -450] : [-1000, -250, -900];
+    for (let k = 0; k < nPl; k++) {
+      let x = lane * xs[k] + rng.range(-120, 120), y = ys[k] + rng.range(-120, 120);
+      for (const q of planets) { if (Math.hypot(q.x - x, q.y - y) < q.R + PR + 380) x += q.R + PR + 380 - Math.hypot(q.x - x, q.y - y); }
+      planets.push(makePlanet(k, x, y, PR));
+    }
+  }
+  if (nPl > 1) { // 카메라 · 아이템 배치 기준이 되는 '대표 행성'은 가장 먼 것
+    const far = planets.reduce((a, b) => (b.x > a.x ? b : a));
+    planets.splice(planets.indexOf(far), 1); planets.unshift(far);
+  }
+  const planet = planets[0];
 
   const sling = { x: 0, y: -WORLD.slingH };
   const home = { cx: -260, cy: WORLD.homeR - 6, r: WORLD.homeR };
-  const world = { sling, home, planet: { x: planet.x, y: planet.y, R }, walls: [] };
+  const world = { sling, home, planets: planets.map((q) => ({ x: q.x, y: q.y, R: q.R })), walls: [] };
+  world.planet = world.planets[0];
+  // 닿는 길이 넉넉한지 확인 — 장거리 · 다중 요격은 너무 멀거나 높으면 조금씩 당겨 온다
+  if (mission !== 'classic' && mission !== 'bank') {
+    for (let k = 0; k < 8; k++) {
+      const res = sweep(world, 3, 0.06);
+      const weak = planets.filter((q, i) => res.filter((r) => r.hit && r.pi === i).length < 6);
+      if (!weak.length) break;
+      for (const q of weak) {
+        const i = planets.indexOf(q);
+        q.x = Math.round(q.x * 0.93); q.y = Math.round(q.y * 0.85 - 40);
+        Object.assign(world.planets[i], { x: q.x, y: q.y });
+      }
+    }
+    lane = planet.x;
+  }
 
   // ── 장애물 + 쿠션: 실제로 쏴 보며 "직선은 막히고 뱅크샷은 들어가는" 배치를 찾는다 ──
-  const tier = obstacleTier(P);
+  let tier = obstacleTier(P);
+  if (mission === 'bank') tier = Math.max(2, tier);
+  if (mission === 'far') tier = Math.min(1, tier);
+  if (mission === 'multi') tier = 0;
   if (tier > 0) {
     let best = null, shrink = 0;
     for (let k = 0; k < 14; k++) {
@@ -94,7 +173,10 @@ export function generateStage(seed, s, D) {
   }
 
   // ── 코스(lane): 행성에 닿는 궤적 중 대표 2~3개 ──
-  const lanes = pickLanes(sweep(world, 2, 0.03), tier).map((l) => {
+  const res2 = sweep(world, 2, 0.03);
+  const picked = nPl === 1 ? pickLanes(res2, tier)
+    : planets.flatMap((_, i) => pickLanes(res2.filter((q) => q.pi === i), tier).slice(0, i === 0 ? 2 : 1));
+  const lanes = picked.map((l) => {
     const v = launchVel(l.a, l.f);
     const sim = simulate(world, v.vx, v.vy, { every: 1, maxSteps: 900 });
     const pts = [];
@@ -106,8 +188,8 @@ export function generateStage(seed, s, D) {
   const items = [];
   const put = (type, x, y, min = 60) => {
     if (items.some((q) => Math.hypot(q.x - x, q.y - y) < min)) return false;
-    if (wallContact(x, y, 34, world.walls, world.planet)) return false;
-    if (Math.hypot(x - planet.x, y - planet.y) < R + 70 || Math.hypot(x - home.cx, y - home.cy) < home.r + 40) return false;
+    if (wallContact(x, y, 34, world.walls, world.planets)) return false;
+    if (planets.some((q) => Math.hypot(x - q.x, y - q.y) < q.R + 70) || Math.hypot(x - home.cx, y - home.cy) < home.r + 40) return false;
     items.push({ type, x: Math.round(x), y: Math.round(y) });
     return true;
   };
@@ -149,8 +231,8 @@ export function generateStage(seed, s, D) {
   //  (겹치면 줄을 코스를 따라 조금씩 밀어 보고, 그래도 안 되면 줄째로 뺀다 → 들쭉날쭉한 빈칸이 없다)
   const STAR_STEP = 80, STAR_GAP = 74;
   const free = (x, y) => !items.some((q) => Math.hypot(q.x - x, q.y - y) < (q.type === 'star' ? STAR_GAP : 95))
-    && !wallContact(x, y, 34, world.walls, world.planet)
-    && Math.hypot(x - planet.x, y - planet.y) >= R + 70 && Math.hypot(x - home.cx, y - home.cy) >= home.r + 40;
+    && !wallContact(x, y, 34, world.walls, world.planets)
+    && planets.every((q) => Math.hypot(x - q.x, y - q.y) >= q.R + 70) && Math.hypot(x - home.cx, y - home.cy) >= home.r + 40;
   for (const row of starRows) {
     for (const sh of [0, 60, -60, 120, -120, 180, -180]) {
       const pts = [];
@@ -201,39 +283,44 @@ export function generateStage(seed, s, D) {
   const nMet = s < 2 ? 0 : Math.min(9, 1 + Math.floor(s / 3));
   const lanePts = lanes.flatMap((l) => l.pts.filter((_, i) => i % 4 === 0));
   for (let t = 0; t < 300 && meteors.length < nMet; t++) {
-    const x = rng.range(600, planet.x - R - 250), y = rng.range(planet.y - 900, 0);
+    const x = rng.range(600, planet.x - planet.R - 250), y = rng.range(planet.y - 900, 0);
+    if (planets.some((q) => Math.hypot(x - q.x, y - q.y) < q.R + 200)) continue;
     const dl = lanePts.reduce((m, p) => Math.min(m, Math.hypot(p.x - x, p.y - y)), 1e9);
     if (dl < 150 || dl > 520) continue;
     if (items.some((q) => Math.hypot(q.x - x, q.y - y) < 110) || meteors.some((q) => Math.hypot(q.x - x, q.y - y) < 120)) continue;
-    if (wallContact(x, y, 60, world.walls, world.planet) || Math.hypot(x - home.cx, y - home.cy) < home.r + 60) continue;
+    if (wallContact(x, y, 60, world.walls, world.planets) || Math.hypot(x - home.cx, y - home.cy) < home.r + 60) continue;
     meteors.push({ x: Math.round(x), y: Math.round(y), size: rng.pick(['s', 's', 'm', 'l']), spin: rng.range(-0.6, 0.6) });
   }
 
   // ── 수비대: 표면에 선 외계인 + 궤도를 도는 UFO (+ 보스 스테이지엔 대장) ──
   const defenders = [];
   const ufos = [];
-  const used = [];
-  const freeAngle = () => {
+  const usedBy = planets.map(() => []);
+  const freeAngle = (pi = 0) => {
+    const used = usedBy[pi], gap = 0.22 * Math.sqrt(R / planets[pi].R);
     for (let t = 0; t < 30; t++) {
       const a = rng.chance(0.75) ? rng.range(Math.PI * 0.55, Math.PI * 1.45) : rng.range(-Math.PI, Math.PI);
-      if (used.every((u) => Math.abs(Math.atan2(Math.sin(a - u), Math.cos(a - u))) > 0.22)) { used.push(a); return a; }
+      if (used.every((u) => Math.abs(Math.atan2(Math.sin(a - u), Math.cos(a - u))) > gap)) { used.push(a); return a; }
     }
     return rng.range(-Math.PI, Math.PI);
   };
+  const used = usedBy[0];
   if (P.boss) { const a = -Math.PI / 2 - 0.35; used.push(a); defenders.push({ kind: 'boss', ang: a, hp: Math.round(ALIENS.boss.hp * P.enemyHp) }); }
   const nUfo = P.chapter >= 2 || s >= 3 ? Math.min(5, 1 + Math.floor(P.aliens / 4)) : 0;
   const nGround = Math.max(1, P.aliens - nUfo - (P.boss ? 1 : 0));
   for (let i = 0; i < nGround; i++) {
     const kind = P.chapter >= 3 && rng.chance(0.4) ? 'robot' : 'slime';
-    defenders.push({ kind, ang: freeAngle(), hp: Math.round(ALIENS[kind].hp * P.enemyHp) });
+    const pi = i % nPl;
+    defenders.push({ kind, pi, ang: freeAngle(pi), hp: Math.round(ALIENS[kind].hp * P.enemyHp) });
   }
   const shielded = world.walls.some((w) => w.type === 'shield');
   for (let i = 0; i < nUfo; i++) {
-    ufos.push({ kind: 'drone', orbit: R + (shielded ? rng.range(150, 185) : rng.range(110, 230)), phase: rng.range(0, Math.PI * 2), speed: rng.range(0.25, 0.5) * (rng.chance(0.5) ? 1 : -1), hp: Math.round(ALIENS.drone.hp * P.enemyHp) });
+    const pi = i % nPl;
+    ufos.push({ kind: 'drone', pi, orbit: planets[pi].R + (shielded ? rng.range(150, 185) : rng.range(110, 230)), phase: rng.range(0, Math.PI * 2), speed: rng.range(0.25, 0.5) * (rng.chance(0.5) ? 1 : -1), hp: Math.round(ALIENS.drone.hp * P.enemyHp) });
   }
 
   return {
-    seed, stage: s, params: P, lane, sling, planet, defenders, ufos, items, meteors, home,
+    seed, stage: s, params: P, lane, sling, planet, planets, mission, defenders, ufos, items, meteors, home,
     walls: world.walls, need, tier,
     lanes: lanes.map((l) => ({ a: l.a, f: l.f, bounces: l.bounces })),
   };
@@ -248,7 +335,7 @@ function sweep(world, da, df) {
     for (let f = 0.36; f <= 1.0001; f += df, jf++) {
       const v = launchVel(a, f);
       const r = simulate(world, v.vx, v.vy, { every: 0, maxSteps: 650 });
-      out.push({ a, f, ia, jf, hit: !!r.hit, bounces: r.bounces.length, apex: r.apex });
+      out.push({ a, f, ia, jf, hit: !!r.hit, pi: r.hit ? r.hit.pi : -1, bounces: r.bounces.length, apex: r.apex });
     }
   }
   return out;

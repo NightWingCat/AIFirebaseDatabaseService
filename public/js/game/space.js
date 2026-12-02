@@ -169,6 +169,25 @@ export class PlanetGfx {
       const h = 2 * pl.R + 8, w = (tex.naturalWidth / tex.naturalHeight) * h;
       ctx.drawImage(tex, -pl.R - (w - 2 * pl.R) * this.texOff, -h / 2, w, h);
     } else { ctx.fillStyle = '#C0603A'; ctx.fillRect(-pl.R, -pl.R, pl.R * 2, pl.R * 2); }
+    // 생태(바이옴) 색 입히기 — 같은 텍스처라도 용암 · 얼음 · 독가스 · 보석 … 으로 확 달라 보이게
+    if (pl.tint) {
+      const [h, sa, l, a] = pl.tint;
+      ctx.globalCompositeOperation = 'color'; ctx.globalAlpha = Math.min(0.85, a * 2.2);
+      ctx.fillStyle = `hsl(${h}, ${sa}%, ${l}%)`; ctx.fillRect(-pl.R - 10, -pl.R - 10, pl.R * 2 + 20, pl.R * 2 + 20);
+      ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.55;
+      const lg = ctx.createRadialGradient(-pl.R * 0.3, -pl.R * 0.35, 0, 0, 0, pl.R);
+      lg.addColorStop(0, `hsl(${h}, 100%, 85%)`); lg.addColorStop(1, `hsl(${(h + 30) % 360}, 90%, 35%)`);
+      ctx.fillStyle = lg; ctx.fillRect(-pl.R - 10, -pl.R - 10, pl.R * 2 + 20, pl.R * 2 + 20);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      // 표면 무늬: 띠 · 반점 (바이옴마다 시드가 달라서 행성마다 다르다)
+      const r = mulberry32(hash32('biome', pl.x, pl.y));
+      ctx.globalAlpha = 0.16;
+      for (let k = 0; k < 6; k++) {
+        ctx.fillStyle = k % 2 ? `hsl(${(h + 20) % 360}, ${sa}%, ${Math.min(90, l + 20)}%)` : `hsl(${(h + 340) % 360}, ${sa}%, ${Math.max(15, l - 25)}%)`;
+        ctx.beginPath(); ctx.ellipse(r.range(-0.7, 0.7) * pl.R, r.range(-0.8, 0.8) * pl.R, r.range(0.15, 0.4) * pl.R, r.range(0.05, 0.12) * pl.R, r.range(-0.3, 0.3), 0, TAU); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
     // 깊은 지층일수록 단단한 재질 빛깔이 살짝 비친다
     for (let i = 1; i < pl.rings.length; i++) {
       const g = pl.rings[i];
@@ -206,7 +225,7 @@ export class PlanetGfx {
     ctx.strokeStyle = 'rgba(255, 150, 60, .45)'; ctx.lineWidth = 2.5; ctx.stroke(); // 달궈진 단면
     // 입체감: 왼쪽 위에서 빛
     const sh = ctx.createRadialGradient(-pl.R * 0.4, -pl.R * 0.45, pl.R * 0.1, 0, 0, pl.R * 1.05);
-    sh.addColorStop(0, 'rgba(255,255,255,.18)'); sh.addColorStop(0.55, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,20,.5)');
+    sh.addColorStop(0, 'rgba(255,255,255,.24)'); sh.addColorStop(0.55, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,20,.4)');
     ctx.fillStyle = sh; ctx.fillRect(-pl.R - 10, -pl.R - 10, pl.R * 2 + 20, pl.R * 2 + 20);
     ctx.globalCompositeOperation = 'source-over';
     this.dirty = false;
@@ -221,9 +240,12 @@ export class PlanetGfx {
 
 // 행성 뒤 대기 + 핵 (핵은 셀 아래에 그려서, 껍질이 깨지면 드러난다)
 export function drawPlanetBack(ctx, pl, t, deco) {
-  const atm = ctx.createRadialGradient(pl.x, pl.y, pl.R * 0.92, pl.x, pl.y, pl.R * 1.28);
-  atm.addColorStop(0, `hsla(${(deco.hue + 180) % 360}, 90%, 70%, .38)`); atm.addColorStop(1, `hsla(${(deco.hue + 180) % 360}, 90%, 70%, 0)`);
-  ctx.fillStyle = atm; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.R * 1.28, 0, TAU); ctx.fill();
+  // 대기: 행성 생태 색으로 은은하게 일렁인다
+  const hue = pl.atm ?? (deco.hue + 180) % 360, wob = 1 + 0.03 * Math.sin(t / 500 + pl.x);
+  const Ro = pl.R * 1.32 * wob;
+  const atm = ctx.createRadialGradient(pl.x, pl.y, pl.R * 0.9, pl.x, pl.y, Ro);
+  atm.addColorStop(0, `hsla(${hue}, 95%, 72%, .55)`); atm.addColorStop(0.45, `hsla(${hue}, 95%, 65%, .18)`); atm.addColorStop(1, `hsla(${hue}, 95%, 65%, 0)`);
+  ctx.fillStyle = atm; ctx.beginPath(); ctx.arc(pl.x, pl.y, Ro, 0, TAU); ctx.fill();
   if (pl.ring) drawSaturnRing(ctx, pl, 'saturn_ring_back');
 }
 // 핵: 껍질 위로 열기가 비친다. 체력이 줄수록 밝고 빠르게 맥동 — 주변이 파이면 그대로 드러난다
@@ -308,7 +330,7 @@ export function drawItem(ctx, it, t) {
   if (it.type !== 'star') drawItemBubble(ctx, x, y, R * 1.6, t, it.phase, ITEM_INFO[it.type].color);
 }
 // 아이템을 가둔 비눗방울: 출렁이는 투명 막 + 무지갯빛 테두리 + 하이라이트 + 둘레를 도는 반짝이
-function drawItemBubble(ctx, x, y, r, t, ph, col) {
+export function drawItemBubble(ctx, x, y, r, t, ph, col) {
   const wx = 1 + 0.045 * Math.sin(t / 230 + ph), wy = 1 + 0.045 * Math.sin(t / 230 + ph + Math.PI);
   ctx.save();
   ctx.translate(x, y); ctx.scale(wx, wy);
@@ -386,10 +408,12 @@ export function drawMeteor(ctx, m, t) {
 export function drawWalls(ctx, walls, pl, t, S = 1) {
   ctx.save();
   ctx.lineCap = 'round';
+  const pls = Array.isArray(pl) ? pl : [pl];
   for (const w of walls) {
     const hit = Math.max(0, 1 - (t - w.hitAt) / 260);
     if (w.type === 'shield') {
-      if (pl.gone) continue;
+      const pl = pls[w.pi || 0];
+      if (!pl || pl.gone) continue;
       const fl = 0.75 + 0.25 * Math.sin(t / 90 + w.a0 * 3);
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = `rgba(255, 70, 140, ${0.22 * fl + 0.3 * hit})`; ctx.lineWidth = w.th * 2.4;

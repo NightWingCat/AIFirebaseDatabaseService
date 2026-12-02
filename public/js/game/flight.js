@@ -19,8 +19,28 @@ export function launchVel(deg, f, speedMult = 1) {
   return { vx: Math.cos(a) * s, vy: -Math.sin(a) * s };
 }
 
+// 행성 여러 개 — world.planets 배열 (예전 world.planet 하나도 받는다)
+export const planetsOf = (w) => w.planets || (w.planet ? [w.planet] : []);
+const plOf = (pl, w) => (Array.isArray(pl) ? pl[w.pi || 0] : pl);
+// 총알이 노릴 행성: 앞쪽에 있는 살아 있는 행성 중 가장 가까운 것 (없으면 그냥 가장 가까운 것)
+export function aimPlanet(pls, o) {
+  if (!Array.isArray(pls)) return pls && !pls.gone ? pls : null;
+  let best = null, bd = Infinity, back = null, bk = Infinity;
+  for (const pl of pls) {
+    if (pl.gone) continue;
+    const dx = pl.x - o.x, dy = pl.y - o.y, d = Math.hypot(dx, dy) - pl.R;
+    if (dx * (o.vx || 0) + dy * (o.vy || 0) > 0) { if (d < bd) { bd = d; best = pl; } }
+    else if (d < bk) { bk = d; back = pl; }
+  }
+  return best || back;
+}
+
 export function applyGravity(o, pl, gk = 1, pk = 1) {
   o.vy += GRAV * gk;
+  if (Array.isArray(pl)) { for (const q of pl) pullTo(o, q, pk); return; }
+  pullTo(o, pl, pk);
+}
+function pullTo(o, pl, pk) {
   if (!pl || pl.gone) return;
   const dx = pl.x - o.x, dy = pl.y - o.y, d = Math.hypot(dx, dy), reach = pl.R * PLANET_REACH;
   if (d >= reach || d < 1) return;
@@ -34,8 +54,9 @@ const inArc = (a, a0, a1) => (((a - a0) % TAU) + TAU) % TAU <= a1 - a0;
 export function wallContact(x, y, r, walls, pl) {
   for (const w of walls) {
     if (w.type === 'shield') {
-      if (!pl || pl.gone) continue;
-      const dx = x - pl.x, dy = y - pl.y, d = Math.hypot(dx, dy) || 1;
+      const P = plOf(pl, w);
+      if (!P || P.gone) continue;
+      const dx = x - P.x, dy = y - P.y, d = Math.hypot(dx, dy) || 1;
       const gap = Math.abs(d - w.r);
       if (gap > r + w.th / 2) continue;
       const pad = (r + w.th / 2) / w.r;
@@ -53,11 +74,12 @@ export function wallContact(x, y, r, walls, pl) {
 }
 
 // 쿠션 반사 (o: {x, y, vx, vy})
-export function reflect(o, c) {
+export const BUBBLE_E = 0.9;      // 비눗방울 방패로 튕길 때
+export function reflect(o, c, e = CUSHION_E) {
   const vn = o.vx * c.nx + o.vy * c.ny;
   if (vn < 0) {
-    o.vx = (o.vx - 2 * vn * c.nx) * CUSHION_E;
-    o.vy = (o.vy - 2 * vn * c.ny) * CUSHION_E;
+    o.vx = (o.vx - 2 * vn * c.nx) * e;
+    o.vy = (o.vy - 2 * vn * c.ny) * e;
   }
   o.x += c.nx * (c.depth + 0.5); o.y += c.ny * (c.depth + 0.5);
 }
@@ -72,12 +94,13 @@ export function pathClear(x0, y0, x1, y1, r, walls, pl) {
 // 부스터: 1.45배 가속 + (행성까지 막힌 데가 없으면) 행성 쪽으로 방향을 튼다. 엔진 · 생성기 공용
 export const BOOST_STEPS = 66;   // 1100ms
 export const ITEM_R = { star: 22, boost: 30, grow: 30, magnet: 30, bomb: 32 };
-export function boostKick(o, pl, walls, r) {
+export function boostKick(o, pls, walls, r) {
   const sp = Math.hypot(o.vx, o.vy) || 1, s = Math.min(MAX_SPEED * 1.15, Math.max(sp * 1.45, 32));
   let ux = o.vx / sp, uy = o.vy / sp;
-  if (pl && !pl.gone) {
+  const pl = aimPlanet(pls, o);
+  if (pl) {
     const dx = pl.x - o.x, dy = pl.y - o.y, d = Math.hypot(dx, dy) || 1;
-    if ((dx * ux + dy * uy) / d > 0 && pathClear(o.x, o.y, pl.x - (dx / d) * pl.R, pl.y - (dy / d) * pl.R, r * 1.15, walls, pl)) {
+    if ((dx * ux + dy * uy) / d > 0 && pathClear(o.x, o.y, pl.x - (dx / d) * pl.R, pl.y - (dy / d) * pl.R, r * 1.15, walls, pls)) {
       ux = ux * 0.35 + (dx / d) * 0.65; uy = uy * 0.35 + (dy / d) * 0.65;
       const l = Math.hypot(ux, uy) || 1; ux /= l; uy /= l;
     }
@@ -85,18 +108,25 @@ export function boostKick(o, pl, walls, r) {
   o.vx = ux * s; o.vy = uy * s;
 }
 
-export const outOfBounds = (b, pl) => b.x < -1600 || b.x > pl.x + pl.R + 1400 || b.y > 1400 || b.y < pl.y - 3000;
+export function outOfBounds(b, pl) {
+  const L = Array.isArray(pl) ? pl : [pl];
+  let maxX = -Infinity, minY = Infinity;
+  for (const q of L) { maxX = Math.max(maxX, q.x + q.R); minY = Math.min(minY, q.y); }
+  return b.x < -1600 || b.x > maxX + 1400 || b.y > 1400 || b.y < minY - 3000;
+}
 
 // 발사 시뮬레이션. world: { sling, home, planet: {x, y, R}, walls }
 // o: { r, every(점 기록 간격, 0 = 안 남김), maxSteps, surfR(a) 깎인 행성 표면, items(부스터 · 커지기 효과를 반영),
 //      from {x, y}(시작점, 없으면 새총), onStep(b, i) → true 면 그 자리에서 멈춤(end 'skill'),
-//      b.gk / b.pk / b.cap 을 onStep 에서 바꾸면 중력 · 최고 속도를 덮어쓴다 (스킬 미리보기용) }
+//      b.gk / b.pk / b.cap 을 onStep 에서 바꾸면 중력 · 최고 속도를 덮어쓴다 (스킬 미리보기용),
+//      body.gm 중력 배율(활강 스킨), shield 방어막·방벽에 튕기는 횟수(비눗방울 스킨) }
+//  surfR(a, k): k 번째 행성의 깎인 표면. hit.pi = 맞은 행성 번호
 export function simulate(world, vx, vy, o = {}) {
   let r = o.r ?? 24;
   const r0 = r, its = o.items ? o.items.filter((q) => q.type === 'boost' || q.type === 'grow') : null, picked = [];
-  let boostLeft = 0;
+  let boostLeft = 0, shieldLeft = o.shield || 0;
   const every = o.every ?? 3, maxSteps = o.maxSteps ?? 800;
-  const pl = world.planet, h = world.home, walls = world.walls || [];
+  const pl = planetsOf(world), h = world.home, walls = world.walls || [];
   const st0 = o.from || world.sling;
   const b = { x: st0.x, y: st0.y, vx, vy, r: 0 };
   if (o.body) Object.assign(b, o.body);
@@ -104,7 +134,7 @@ export function simulate(world, vx, vy, o = {}) {
   let hit = null, end = 'out', blockAt = null;
   let minX = b.x, maxX = b.x, minY = b.y, maxY = b.y;
   outer: for (let i = 1; i <= maxSteps; i++) {
-    applyGravity(b, pl, b.gk ?? (boostLeft > 0 ? 0.3 : 1), b.pk ?? 1);
+    applyGravity(b, pl, (b.gk ?? (boostLeft > 0 ? 0.3 : 1)) * (b.gm ?? 1), b.pk ?? 1);
     if (boostLeft > 0) boostLeft--;
     const sp = Math.hypot(b.vx, b.vy), cap = b.cap ?? MAX_SPEED * (boostLeft > 0 ? 1.15 : 1);
     if (sp > cap) { b.vx *= cap / sp; b.vy *= cap / sp; }
@@ -122,10 +152,17 @@ export function simulate(world, vx, vy, o = {}) {
       const c = wallContact(b.x, b.y, r, walls, pl);
       if (c) {
         if (c.w.type === 'cushion') { reflect(b, c); bounces.push({ x: b.x, y: b.y, i: pts.length / 2, w: walls.indexOf(c.w) }); }
+        else if (shieldLeft > 0) { shieldLeft--; reflect(b, c, BUBBLE_E); bounces.push({ x: b.x, y: b.y, i: pts.length / 2, w: walls.indexOf(c.w), bubble: true }); }
         else { end = 'blocked'; blockAt = { x: b.x, y: b.y }; break outer; }
       }
-      const dx = b.x - pl.x, dy = b.y - pl.y;
-      if (Math.hypot(dx, dy) - r < (o.surfR ? o.surfR(Math.atan2(dy, dx)) : pl.R)) { hit = { x: b.x, y: b.y }; end = 'hit'; break outer; }
+      for (let k = 0; k < pl.length; k++) {
+        const q = pl[k];
+        if (q.gone) continue;
+        const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy);
+        if (d - r > q.R) continue;
+        // 엔진(_cellAt)과 같은 기준: 총알 반지름의 3/4 만큼 파고들어야 맞은 것 (스치기만 하면 지나간다)
+        if (d - r * 0.75 < (o.surfR ? o.surfR(Math.atan2(dy, dx), k) : q.R)) { hit = { x: b.x, y: b.y, pi: k }; end = 'hit'; break outer; }
+      }
     }
     minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x); minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y);
     if (every && i % every === 0) pts.push(b.x, b.y);

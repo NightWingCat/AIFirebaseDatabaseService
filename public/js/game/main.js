@@ -5,11 +5,11 @@ import { ready, checkAdmin, logout } from '../auth.js';
 import { Game, drawCocobiFit, preloadBackgrounds } from './engine.js';
 import { preloadRigs } from './sprites.js';
 import { sfx, playBgm, preloadSfx, settings, setMute, chapterBgm } from './audio.js';
-import { generateStage } from './stagegen.js';
+import { generateStage, MISSIONS } from './stagegen.js';
 import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
-  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, ACHIEVEMENTS, ACH, chapterInfo, skinStats, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
+  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
   ACH_MEDAL, ALIEN_LOOKS,
 } from './data.js';
 import {
@@ -182,7 +182,8 @@ function playStage() {
     setPlayUi(true);
     $('hud-gold').textContent = `+${fmt(run.gold)}`; // 이번 런에서 번 골드 (런 종료 시 적립)
     $('hud-stage').textContent = `STAGE ${run.stage}`;
-    $('hud-chapter').textContent = `${chapterInfo(P.chapter).name}${P.boss ? ' · 👾 보스' : ''}`;
+    const M = MISSIONS[st.mission] || MISSIONS.classic;
+    $('hud-chapter').textContent = `${M.icon} ${M.name}${P.boss ? ' · 👾 보스' : ''} · ${chapterInfo(P.chapter).name}`;
     playBgm(chapterBgm(P.chapter, P.boss));
     if (P.boss) { toast('⚠️ 보스 스테이지 — 침공군 대장을 물리쳐라!', 3000); sfx('boss_warn'); }
     else if (run.practice) toast(`🛠️ 관리자 미리보기 · 시드 ${run.seed}`, 3000);
@@ -230,8 +231,8 @@ function showCards(bonus, gold, res) {
   const rating = res.rating || [true, false, false];
   const conds = [
     '행성 파괴',
-    `헛방 없이 (${res.used ?? '?'}/${res.need ?? '?'}발)`,
-    `하늘길 별 40%↑ (${res.starGot ?? 0}/${res.starTotal ?? 0})`,
+    `${res.shotGoal ?? res.need}발 안에 (${res.used ?? '?'}발)`,
+    `별 ${res.starGoal ?? 0}개 모으기 (${res.starGot ?? 0}개)`,
   ];
   const starBox = $('clear-stars');
   starBox.innerHTML = '';
@@ -245,7 +246,28 @@ function showCards(bonus, gold, res) {
       el.classList.add('stamp');
       if (on) { sfx('planet_hit', { vol: 0.9, rate: 0.9 + i * 0.15 }); sfx('star', { vol: 0.7, rate: 1 + i * 0.12 }); }
       else sfx('land', { vol: 0.5 });
-      if (on) { const p = $('ov-cards').querySelector('.panel'); p.classList.remove('thud'); void p.offsetWidth; p.classList.add('thud'); }
+      if (on) {
+        const p = $('ov-cards').querySelector('.panel'); p.classList.remove('thud'); void p.offsetWidth; p.classList.add('thud');
+        // 빵! — 충격 고리 + 사방으로 튀는 반짝이
+        const fx = document.createElement('div'); fx.className = 'sburst';
+        fx.innerHTML = '<span class="ring"></span><span class="flash"></span>';
+        for (let k = 0; k < 14; k++) {
+          const sp = document.createElement('i'), a = (k / 14) * Math.PI * 2 + Math.random() * 0.3, d = 60 + Math.random() * 50;
+          sp.style.setProperty('--x', `${Math.cos(a) * d}px`); sp.style.setProperty('--y', `${Math.sin(a) * d}px`);
+          sp.style.setProperty('--c', ['#FFE45C', '#FFFFFF', '#FFB000', '#7FE3FF'][k % 4]);
+          fx.append(sp);
+        }
+        el.append(fx);
+        setTimeout(() => fx.remove(), 900);
+      }
+      if (i === 2 && rating.every(Boolean)) {
+        // 별 셋 다! — PERFECT 배너
+        setTimeout(() => {
+          const b = document.createElement('div'); b.className = 'perfect'; b.textContent = 'PERFECT!';
+          starBox.append(b);
+          sfx('firework', { vol: 0.8 }); sfx('clear', { vol: 0.6, rate: 1.2 });
+        }, 260);
+      }
     }, 350 + i * 420);
   });
   const picks = drawCards();
@@ -327,10 +349,14 @@ function cardGet(src, done) {
   card.classList.remove('picked');
   card.removeAttribute('style');
   card.style.setProperty('--cc', src.style.getPropertyValue('--cc') || '#FFC34A');
+  card.classList.add('real'); // 세로로 긴 실물 트레이딩 카드
   const c1 = card.querySelector('canvas');
+  if (c1) { c1.width = 220; c1.height = 250; } // 그림 칸도 세로로 길게
   if (src._art) cardArt({ ...src._art, cv: c1 }); // 획득 연출 카드도 계속 움직인다
+  const holo = document.createElement('span'); holo.className = 'holo'; card.append(holo);
   wrap.innerHTML = '<div class="rays"></div><div class="cg-title">카드 획득!</div>';
-  wrap.append(card);
+  const stage = document.createElement('div'); stage.className = 'cg-stage'; stage.append(card);
+  wrap.append(stage);
   for (let i = 0; i < 18; i++) {
     const sp = document.createElement('i');
     sp.className = 'spark';
@@ -343,8 +369,8 @@ function cardGet(src, done) {
   $('ov-cards').hidden = true; // 뒤의 카드 고르기 창은 닫는다
   sfx('grow', { vol: 0.8 });
   setTimeout(() => { sfx('clear', { vol: 0.7 }); sfx('star', { vol: 0.8, rate: 1.3 }); }, 260);
-  setTimeout(() => { wrap.classList.add('out'); done(); }, 1700);
-  setTimeout(() => wrap.remove(), 2600);
+  setTimeout(() => { wrap.classList.add('out'); done(); }, 2000);
+  setTimeout(() => wrap.remove(), 2900);
 }
 // 화면을 어둡게 덮었다가(페이드 아웃) 다음 장면을 깔고 다시 밝게(페이드 인)
 function fadeTo(next) {
@@ -517,7 +543,10 @@ function renderSkins() {
     el.append(cv);
     drawCocobiFit(cv.getContext('2d'), s, cv.width, cv.height);
     el.insertAdjacentHTML('beforeend', `<span class="grade-badge" style="background:${g.color}">${g.name}</span><div class="nm"></div>
-      <div class="st">공격 +${Math.round(st.atk * 100)}% · 치명 +${Math.round(st.crit * 100)}%${st.skill ? ` · 스킬 +${Math.round(st.skill * 100)}%` : ''}${st.scale ? ` · 크기 +${Math.round(st.scale * 100)}%` : ''}<br>${own ? `Lv.${own.level}${eq ? ' · 장착 중' : ''}` : '미보유'}</div><div class="acts"></div>`);
+      <div class="st">공격 +${Math.round(st.atk * 100)}% · 치명 +${Math.round(st.crit * 100)}%${st.skill ? ` · 스킬 +${Math.round(st.skill * 100)}%` : ''}${st.scale ? ` · 크기 +${Math.round(st.scale * 100)}%` : ''}<br>${own ? `Lv.${own.level}${eq ? ' · 장착 중' : ''}` : '미보유'}</div><div class="fx"></div><div class="acts"></div>`);
+    const fxBox = el.querySelector('.fx'), fxl = skinFxLines(s.id, own?.level || 1);
+    if (!fxl.length) fxBox.innerHTML = '<span class="none">기본 의상 · 자동 효과 없음</span>';
+    for (const f of fxl) { const d = document.createElement('div'); d.className = 'fxl'; d.innerHTML = '<b></b><span></span>'; d.querySelector('b').textContent = `${f.icon} ${f.name}`; d.querySelector('span').textContent = f.desc; fxBox.append(d); }
     el.querySelector('.nm').textContent = s.name;
     const acts = el.querySelector('.acts');
     const btn = (label, fn, primary, disabled, sound) => {
@@ -555,6 +584,9 @@ $('sk-gacha').onclick = async () => {
     $('gacha-grade').textContent = g.name;
     $('gacha-grade').style.background = g.color;
     $('gacha-name').textContent = s.name;
+    const gfx = skinFxLines(s.id, r.level || 1);
+    $('gacha-name').title = gfx.map((f) => `${f.icon} ${f.name}: ${f.desc}`).join('\n');
+    if (gfx.length) $('gacha-name').textContent = `${s.name} · ${gfx.map((f) => `${f.icon} ${f.name}`).join(' + ')}`;
     $('gacha-kind').textContent = r.kind === 'new' ? '새 스킨 획득!' : r.kind === 'levelup' ? `중복! 레벨 업 → Lv.${r.level}` : '최대 레벨 중복 — 100G 돌려받았어요';
     $('ov-gacha').hidden = false;
     skinTab = s.charId;
