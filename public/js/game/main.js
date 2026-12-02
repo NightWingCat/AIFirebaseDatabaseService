@@ -1,11 +1,14 @@
 // 게임 화면 흐름 — 메뉴 · 런(로그라이크) · 카드 선택 · 결과 · 스킨/뽑기 · 랭킹 · 훈장 · Slack
 import { ready, checkAdmin, logout } from '../auth.js';
-import { Game, drawDino } from './engine.js';
+import { Game, drawCocobiFit, preloadBackgrounds } from './engine.js';
+import { preloadRigs } from './sprites.js';
+import { sfx, playBgm, preloadSfx, settings, setMute, chapterBgm } from './audio.js';
 import { generateStage } from './stagegen.js';
 import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
   CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
+  ACH_MEDAL, ALIEN_LOOKS,
 } from './data.js';
 import {
   watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchDaily, createSlackLinkCode, shareToSlack, skinCount,
@@ -31,6 +34,7 @@ const isAdmin = await checkAdmin();
 let run = null;         // 진행 중인 런
 let currentLoadout = null;
 let selectedChar = 'lobi';
+let familyRaf = 0, gachaRaf = 0; // 메뉴 가족 / 뽑기 연출 애니메이션
 let D = mergeDifficulty(null);
 let firstConfig = true;
 watchDifficulty((d) => {
@@ -38,7 +42,19 @@ watchDifficulty((d) => {
   if (!firstConfig && run && !run.practice) toast('🛠️ 난이도 곡선이 갱신됐어요 — 다음 스테이지부터 적용');
   firstConfig = false;
 });
-const pl = await loadPlayer();
+// 키글 코코비 리소스: 스파인 리그 · 배경 · 효과음 (없으면 벡터 그림으로 대체되고 게임은 그대로 동작)
+const UI = new URL('../../assets/kigle/ui/', import.meta.url).href;
+const RIGS = [
+  ...SKINS.map((s) => s.rig), 'police_robot', 'slime_pop', 'meteor', 'trash_robot',
+  ...Object.values(ALIEN_LOOKS).flatMap((l) => l.variants.map((v) => v.rig)),
+];
+$('loading').textContent = '코코비 가족 부르는 중…';
+preloadBackgrounds(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6']);
+preloadSfx();
+const [pl] = await Promise.all([
+  loadPlayer(),
+  Promise.race([preloadRigs(RIGS), new Promise((r) => setTimeout(r, 15000))]),
+]);
 
 const game = new Game($('stage'), { onHud, onStageEnd });
 window.__game = game;
@@ -47,8 +63,9 @@ $('m-admin').hidden = !isAdmin;
 buildPicker();
 idleScene();
 refreshMenu();
-show('ov-menu');
+showMenu();
 $('loading').hidden = true;
+playBgm('menu');
 
 // 관리자 미리보기: service.html?stage=N&seed=S
 const qs = new URLSearchParams(location.search);
@@ -60,6 +77,30 @@ if (isAdmin && qs.get('stage')) {
 }
 
 // ── 메뉴 ─────────────────────────────────────────
+function showMenu() { show('ov-menu'); animateFamily(); }
+
+// 메뉴 상단: 장착한 스킨의 코코비 가족이 실제 앱 애니메이션으로 서 있다
+function animateFamily() {
+  cancelAnimationFrame(familyRaf);
+  const cv = $('menu-family'), ctx = cv.getContext('2d');
+  const t0 = performance.now();
+  const tick = (now) => {
+    if ($('ov-menu').hidden) return;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const w = cv.width / CHARACTERS.length;
+    CHARACTERS.forEach((c, i) => {
+      ctx.save(); ctx.translate(i * w, 0);
+      const kid = c.id === 'lobi' || c.id === 'coco';
+      const h = cv.height * (kid ? 0.8 : 1);
+      ctx.translate(0, cv.height - h); // 발끝을 맞춘다
+      drawCocobiFit(ctx, SKIN[pl.equipped[c.id]], w, h, { time: now - t0 + i * 170 });
+      ctx.restore();
+    });
+    familyRaf = requestAnimationFrame(tick);
+  };
+  familyRaf = requestAnimationFrame(tick);
+}
+
 function refreshMenu() {
   $('menu-name').textContent = pl.name;
   $('menu-best').textContent = pl.stats.bestStage;
@@ -85,13 +126,31 @@ $('m-start').onclick = () => {
 };
 $('m-resume').onclick = () => { hideAll(); game.paused = false; };
 $('m-quit').onclick = () => { if (run) endRun('quit'); };
-$('btn-pause').onclick = () => { game.paused = true; refreshMenu(); show('ov-menu'); };
+$('btn-pause').onclick = () => { game.paused = true; refreshMenu(); showMenu(); };
 $('m-logout').onclick = () => logout();
 $('m-skins').onclick = () => openSkins();
 $('m-rank').onclick = () => openRank('daily');
 $('m-ach').onclick = () => openAch();
 $('m-slack').onclick = () => { $('slack-msg').textContent = ''; show('ov-slack'); };
-document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { refreshMenu(); show('ov-menu'); }));
+document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { refreshMenu(); showMenu(); }));
+
+// ── 사운드 ───────────────────────────────────────
+// 버튼 기본 클릭음 (data-sfx 가 있는 버튼은 각자 효과음을 낸다)
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button, a.btn');
+  if (b && !b.dataset.sfx && !b.disabled) sfx('click');
+}, true);
+function paintSound() {
+  $('m-sfx').textContent = settings.sfx ? '🔊 효과음 켜짐' : '🔇 효과음 꺼짐';
+  $('m-bgm').textContent = settings.bgm ? '🎵 배경음 켜짐' : '🎵 배경음 꺼짐';
+  $('m-sfx').setAttribute('aria-pressed', settings.sfx); $('m-bgm').setAttribute('aria-pressed', settings.bgm);
+  $('m-sfx').classList.toggle('off', !settings.sfx); $('m-bgm').classList.toggle('off', !settings.bgm);
+  $('btn-sound').textContent = settings.sfx || settings.bgm ? '🔊' : '🔇';
+}
+$('m-sfx').onclick = () => { setMute('sfx', !settings.sfx); paintSound(); };
+$('m-bgm').onclick = () => { setMute('bgm', !settings.bgm); paintSound(); };
+$('btn-sound').onclick = () => { const on = !(settings.sfx || settings.bgm); setMute('sfx', on); setMute('bgm', on); paintSound(); };
+paintSound();
 const confirmQuit = () => true; // 런 도중 새 출격 = 현재 런 포기 (기록은 정산)
 
 // ── 런 ───────────────────────────────────────────
@@ -122,7 +181,8 @@ function playStage() {
     $('hud-gold').textContent = `+${fmt(run.gold)}`; // 이번 런에서 번 골드 (런 종료 시 적립)
     $('hud-stage').textContent = `STAGE ${run.stage}`;
     $('hud-chapter').textContent = `${chapterInfo(P.chapter).name}${P.boss ? ' · 👾 보스' : ''}`;
-    if (P.boss) toast('⚠️ 보스 스테이지 — 모선 코어를 부숴라!', 3000);
+    playBgm(chapterBgm(P.chapter, P.boss));
+    if (P.boss) { toast('⚠️ 보스 스테이지 — 침공군 대장을 물리쳐라!', 3000); sfx('boss_warn'); }
     else if (run.practice) toast(`🛠️ 관리자 미리보기 · 시드 ${run.seed}`, 3000);
   };
   if (chapterStart && !run.practice) {
@@ -133,6 +193,7 @@ function playStage() {
     $('intro-go').onclick = go;
     game.paused = true;
     show('ov-intro');
+    sfx('intro');
   } else go();
 }
 
@@ -144,7 +205,8 @@ function onStageEnd(res) {
   run.bossKills += res.bossKills;
   run.bestMultiKill = Math.max(run.bestMultiKill, res.bestMultiKill);
   if (res.cleared && res.lastShotClear) run.lastShotClears++;
-  if (!res.cleared) { setTimeout(() => endRun('fail'), 600); return; }
+  if (!res.cleared) { sfx('fail'); setTimeout(() => endRun('fail'), 600); return; }
+  sfx('clear'); setTimeout(() => sfx('firework'), 350);
 
   const bonus = 1000 * run.stage + res.shotsLeft * 1500;
   const gold = P.gold + res.shotsLeft * 10;
@@ -158,7 +220,7 @@ function onStageEnd(res) {
 function showCards(bonus, gold, res) {
   setPlayUi(false);
   $('clear-eyebrow').textContent = `STAGE ${run.stage} CLEAR`;
-  $('clear-title').textContent = run.stage % D.chapterLength === 0 ? '모선 코어 격파!' : '스테이지 클리어!';
+  $('clear-title').textContent = run.stage % D.chapterLength === 0 ? '침공군 대장 격파!' : '스테이지 클리어!';
   $('clear-sub').textContent = `클리어 보너스 +${fmt(bonus)}점 · 🪙 +${gold} · 남은 발사 ${res.shotsLeft} · 누적 ${fmt(run.score)}점`;
   const picks = drawCards();
   const box = $('cards');
@@ -167,10 +229,12 @@ function showCards(bonus, gold, res) {
   for (const c of picks) {
     const b = document.createElement('button');
     b.className = `card${c.rare ? ' rare' : ''}`;
+    b.dataset.sfx = 'card';
     b.innerHTML = `<span class="ic">${c.icon}</span><span class="grp ${c.group}">${label[c.group]}${c.rare ? ' · 희귀' : ''}</span><b></b><p></p>`;
     b.querySelector('b').textContent = c.name;
     b.querySelector('p').textContent = c.desc;
     b.onclick = () => {
+      sfx('card');
       c.apply(run.mods);
       run.cards.push(c.id);
       run.stage++;
@@ -210,6 +274,7 @@ async function endRun(result) {
   $('res-record').hidden = true;
   $('res-ach').innerHTML = '';
   show('ov-result');
+  playBgm('result');
   lastResult = summary;
   if (r.practice) { $('res-ach').textContent = '관리자 미리보기 — 기록하지 않아요'; return; }
   try {
@@ -217,7 +282,8 @@ async function endRun(result) {
     $('res-record').hidden = !(r.stage > prevBestStage && prevBestStage > 0);
     for (const id of newAch) {
       const s = document.createElement('span');
-      s.textContent = `${ACH[id].icon} ${ACH[id].name}`;
+      s.innerHTML = `<img alt="" src="${UI}medal_${ACH_MEDAL[id] || '00'}.png">`;
+      s.append(ACH[id].name);
       $('res-ach').append(s);
     }
     refreshMenu();
@@ -229,7 +295,7 @@ async function endRun(result) {
 let lastResult = null;
 
 $('res-retry').onclick = () => { run = newRun(randomSeed(), false); playStage(); };
-$('res-menu').onclick = () => { idleScene(); refreshMenu(); show('ov-menu'); };
+$('res-menu').onclick = () => { idleScene(); refreshMenu(); showMenu(); playBgm('menu'); };
 $('res-share').onclick = async () => {
   if (!lastResult) return;
   const text = `🦖 코코비 수호대: 스페이스 새총 — ${pl.name} 님이 STAGE ${lastResult.stageReached} 도달! ⭐ ${fmt(lastResult.score)}점 · 👾 ${lastResult.kills}마리 처치\n도전하기 👉 ${GAME_URL}`;
@@ -260,7 +326,8 @@ function buildPicker() {
     const sp = document.createElement('span');
     sp.textContent = `${c.name} · ${c.skill}`;
     b.append(sp);
-    b.onclick = () => { selectedChar = c.id; game.setChar(c.id); markPicker(); };
+    b.dataset.sfx = 'select';
+    b.onclick = () => { sfx('select'); selectedChar = c.id; game.setChar(c.id); markPicker(); };
     box.append(b);
   }
   paintPicker();
@@ -270,7 +337,7 @@ function paintPicker() {
   for (const b of $('picker').children) {
     const cv = b.querySelector('canvas'), ctx = cv.getContext('2d');
     ctx.clearRect(0, 0, cv.width, cv.height);
-    drawDino(ctx, 50, 48, 26, 0, SKIN[pl.equipped[b.dataset.id]], {});
+    drawCocobiFit(ctx, SKIN[pl.equipped[b.dataset.id]], cv.width, cv.height);
   }
 }
 function markPicker() { for (const b of $('picker').children) b.classList.toggle('on', b.dataset.id === selectedChar); }
@@ -288,6 +355,7 @@ function onHud(h) {
   skillBtn.hidden = !h.skillReady;
   if (h.skillReady) skillBtn.firstChild.textContent = CHAR[h.skillChar]?.skill || '스킬';
 }
+$('btn-skill').dataset.sfx = 'skill';
 $('btn-skill').onclick = (e) => { e.stopPropagation(); game.useSkill(); };
 $('btn-skill').onpointerdown = (e) => e.stopPropagation();
 
@@ -319,32 +387,43 @@ function renderSkins() {
     el.className = `skin${own ? '' : ' locked'}${eq ? ' equipped' : ''}`;
     const cv = document.createElement('canvas'); cv.width = 220; cv.height = 184;
     el.append(cv);
-    drawDino(cv.getContext('2d'), 110, 100, 52, 0, s, {});
+    drawCocobiFit(cv.getContext('2d'), s, cv.width, cv.height);
     el.insertAdjacentHTML('beforeend', `<span class="grade-badge" style="background:${g.color}">${g.name}</span><div class="nm"></div>
       <div class="st">공격 +${Math.round(st.atk * 100)}% · 치명 +${Math.round(st.crit * 100)}%${st.skill ? ` · 스킬 +${Math.round(st.skill * 100)}%` : ''}${st.scale ? ` · 크기 +${Math.round(st.scale * 100)}%` : ''}<br>${own ? `Lv.${own.level}${eq ? ' · 장착 중' : ''}` : '미보유'}</div><div class="acts"></div>`);
     el.querySelector('.nm').textContent = s.name;
     const acts = el.querySelector('.acts');
-    const btn = (label, fn, primary, disabled) => {
+    const btn = (label, fn, primary, disabled, sound) => {
       const b = document.createElement('button'); b.textContent = label; if (primary) b.className = 'primary'; b.disabled = !!disabled;
-      b.onclick = async () => { b.disabled = true; try { await fn(); paintPicker(); renderSkins(); } catch (e) { toast(e.message); b.disabled = false; } };
+      b.dataset.sfx = sound;
+      b.onclick = async () => { b.disabled = true; try { await fn(); sfx(sound); paintPicker(); renderSkins(); } catch (e) { toast(e.message); b.disabled = false; } };
       acts.append(b);
     };
-    if (own && !eq) btn('장착', () => equipSkin(pl, s.id), true);
-    if (own && own.level < MAX_SKIN_LEVEL) { const cost = enhanceCost(s, own.level); btn(`강화 ${fmt(cost)}G`, () => enhanceSkin(pl, s.id), false, pl.gold < cost); }
-    if (!own && g.price) btn(`구매 ${fmt(g.price)}G`, () => buySkin(pl, s.id), false, pl.gold < g.price);
+    if (own && !eq) btn('장착', () => equipSkin(pl, s.id), true, false, 'select');
+    if (own && own.level < MAX_SKIN_LEVEL) { const cost = enhanceCost(s, own.level); btn(`강화 ${fmt(cost)}G`, () => enhanceSkin(pl, s.id), false, pl.gold < cost, 'upgrade'); }
+    if (!own && g.price) btn(`구매 ${fmt(g.price)}G`, () => buySkin(pl, s.id), false, pl.gold < g.price, 'coin');
     grid.append(el);
   }
   $('menu-gold').textContent = fmt(pl.gold);
 }
 
+$('sk-gacha').dataset.sfx = 'gacha';
 $('sk-gacha').onclick = async () => {
   $('sk-gacha').disabled = true;
+  sfx('coin'); sfx('gacha_roll');
   try {
     const r = await gacha(pl);
     const s = SKIN[r.skinId], g = GRADE[s.grade];
     const cv = $('gacha-canvas'), ctx = cv.getContext('2d');
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    drawDino(ctx, 120, 108, 62, 0, s, {});
+    sfx('gacha_get');
+    cancelAnimationFrame(gachaRaf);
+    const t0 = performance.now();
+    const tick = (now) => {
+      if ($('ov-gacha').hidden) return;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      drawCocobiFit(ctx, s, cv.width, cv.height, { pose: 'happy', time: now - t0 });
+      gachaRaf = requestAnimationFrame(tick);
+    };
+    gachaRaf = requestAnimationFrame(tick);
     $('gacha-grade').textContent = g.name;
     $('gacha-grade').style.background = g.color;
     $('gacha-name').textContent = s.name;
@@ -399,7 +478,8 @@ function openAch() {
   for (const a of ACHIEVEMENTS) {
     const el = document.createElement('div');
     el.className = `ach${pl.achievements.has(a.id) ? '' : ' locked'}`;
-    el.innerHTML = `<span class="ic">${a.icon}</span><div><b></b><span></span></div>`;
+    el.innerHTML = `<img class="medal" alt="" src="${UI}medal_${ACH_MEDAL[a.id] || '00'}.png"><div><b></b><span></span></div>`;
+    el.querySelector('img').onerror = (e) => { e.target.replaceWith(Object.assign(document.createElement('span'), { className: 'ic', textContent: a.icon })); };
     el.querySelector('b').textContent = a.name;
     el.querySelector('div span').textContent = a.desc;
     grid.append(el);

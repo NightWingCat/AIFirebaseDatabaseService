@@ -18,6 +18,7 @@
     <div id="hud" class="hud" hidden>
       <div class="hud-left">
         <button id="btn-pause" class="hud-btn" title="메뉴">☰</button>
+        <button id="btn-sound" class="hud-btn" title="소리 켜기/끄기">🔊</button>
         <div class="pill"><b id="hud-stage">1</b><span id="hud-chapter"></span></div>
       </div>
       <div class="hud-right">
@@ -36,7 +37,8 @@
       <div class="panel menu">
         <div class="eyebrow">COCOBI GUARDIANS</div>
         <h1>코코비 수호대<br /><span>스페이스 새총</span></h1>
-        <p class="lore">외계 침공군이 코코비 대륙을 덮쳤다!<br />공룡볼이 되어 새총에 올라타고, 우주까지 반격하자.</p>
+        <canvas id="menu-family" class="menu-family" width="560" height="170" aria-label="코코비 가족: 로비 · 코코 · 아빠 · 엄마"></canvas>
+        <p class="lore">외계 침공군이 코코비 대륙을 덮쳤다!<br />코코비 가족이 새총에 올라타 우주까지 반격하자.</p>
         <div class="me-line"><span id="menu-name"></span> · 최고 <b id="menu-best">0</b>스테이지 · 🪙 <b id="menu-gold">0</b></div>
         <div class="menu-grid">
           <button id="m-start" class="big primary">🚀 출격 (1스테이지부터)</button>
@@ -48,6 +50,10 @@
           <button id="m-quit" hidden>🏳️ 이번 런 포기</button>
           <a id="m-admin" class="btn" href="/admin.html" hidden>🛠️ 관리자</a>
           <button id="m-logout" class="ghost">로그아웃</button>
+        </div>
+        <div class="sound-row">
+          <button id="m-sfx" class="chip" aria-pressed="true">🔊 효과음</button>
+          <button id="m-bgm" class="chip" aria-pressed="true">🎵 배경음</button>
         </div>
       </div>
     </section>
@@ -101,7 +107,7 @@
 
     <section id="ov-gacha" class="overlay top" hidden>
       <div class="panel gacha-reveal">
-        <canvas id="gacha-canvas" width="240" height="200"></canvas>
+        <canvas id="gacha-canvas" width="480" height="400"></canvas>
         <div id="gacha-grade" class="grade-badge"></div>
         <h2 id="gacha-name"></h2>
         <p id="gacha-kind" class="sub"></p>
@@ -151,6 +157,7 @@
     <div id="loading" class="loading">코코비 수호대 집합 중…</div>
   </div>
 
+  <script src="/js/vendor/spine-canvas.js"></script>
   <script type="module" src="/js/game/main.js"></script>
 </body>
 </html>

@@ -10,3 +10,6 @@ secret-key/
 firebase-debug.log
 functions/node_modules/
 functions/.env.local
+
+# 키글 회사 리소스 (scripts/fetch-kigle-assets.sh 로 채움, 저장소에 올리지 않음)
+public/assets/kigle/

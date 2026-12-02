@@ -1,0 +1,28 @@
+// 테스트용 가짜 db.js — 게임 화면(service)을 로그인 없이 띄운다
+import { mergeDifficulty } from '../public/js/game/difficulty.js';
+import { DEFAULT_EQUIPPED, SKINS, SKIN, GRADE, GACHA_COST } from '../public/js/game/data.js';
+export const kstDate = () => '20261202';
+export const watchDifficulty = (cb) => { setTimeout(() => cb(mergeDifficulty(null)), 0); return () => {}; };
+const pl = {
+  uid: 'test', name: '테스트 대원', gold: 99999, equipped: { ...DEFAULT_EQUIPPED },
+  skins: Object.fromEntries(SKINS.filter((s, i) => i % 2 === 0 || s.grade === 'normal').map((s) => [s.id, { level: 1 }])),
+  stats: { bestStage: 7, bestScore: 0, totalKills: 0 }, achievements: new Set(['first_clear', 'stage_5', 'first_boss', 'kills_100']),
+};
+window.__pl = pl;
+export const loadPlayer = async () => pl;
+export const skinCount = (p) => Object.keys(p.skins).length;
+export const settleRun = async () => ({ newAch: ['stage_10', 'score_50k'], prevBestStage: 1 });
+export async function gacha(p) {
+  const s = SKINS[Math.floor(Math.random() * SKINS.length)];
+  p.gold -= GACHA_COST;
+  const had = p.skins[s.id];
+  if (had) had.level++; else p.skins[s.id] = { level: 1 };
+  return { skinId: s.id, kind: had ? 'levelup' : 'new', level: p.skins[s.id].level };
+}
+export async function buySkin(p, id) { p.gold -= GRADE[SKIN[id].grade].price; p.skins[id] = { level: 1 }; }
+export async function enhanceSkin(p, id) { p.skins[id].level++; }
+export async function equipSkin(p, id) { p.equipped[SKIN[id].charId] = id; }
+export const fetchRankings = async () => [];
+export const fetchDaily = async () => [];
+export const createSlackLinkCode = async () => '123456';
+export const shareToSlack = async () => false;

@@ -5,15 +5,20 @@
   <title>engine smoke</title>
   <style>html,body{margin:0;height:100%;background:#111}#c{position:fixed;inset:0;width:100%;height:100%}</style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+  <script src="../public/js/vendor/spine-canvas.js"></script>
 </head>
 <body>
   <canvas id="c"></canvas>
   <script type="module">
-    // 로컬 전용 엔진 스모크 테스트 (배포 대상 아님): /tests/smoke.html?stage=N&seed=S&char=lobi
+    // 로컬 전용 엔진 스모크 테스트 (배포 대상 아님): /tests/smoke.html?stage=N&seed=S&char=lobi&skin=critical
     import { Game } from '../public/js/game/engine.js';
     import { generateStage } from '../public/js/game/stagegen.js';
     import { DEFAULT_DIFFICULTY } from '../public/js/game/difficulty.js';
-    import { freshMods, DEFAULT_EQUIPPED, CHARACTERS } from '../public/js/game/data.js';
+    import { freshMods, DEFAULT_EQUIPPED, CHARACTERS, SKINS, ALIEN_LOOKS } from '../public/js/game/data.js';
+    import { preloadRigs } from '../public/js/game/sprites.js';
+    import { preloadBackgrounds } from '../public/js/game/engine.js';
+    await preloadRigs([...SKINS.map((s) => s.rig), 'police_robot', 'slime_pop', 'meteor', 'trash_robot', ...Object.values(ALIEN_LOOKS).flatMap((l) => l.variants.map((v) => v.rig))]);
+    preloadBackgrounds(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6']);
     const q = new URLSearchParams(location.search);
     const s = Number(q.get('stage') || 1), seed = Number(q.get('seed') || 7);
     window.ends = [];

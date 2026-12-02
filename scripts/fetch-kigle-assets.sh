@@ -1,0 +1,103 @@
+#!/bin/zsh
+# 키글 서버(키글_메인)의 코코비 앱 리소스 중 게임에 쓰는 것만 public/assets/kigle 로 복사한다.
+#   - 캐릭터/외계인: 스파인 3.8 export (atlas.txt + skel.bytes + png) — 브라우저에서 spine-canvas 로 렌더
+#   - 배경: 공룡(20) · 우주 경찰(29) 앱 배경 jpg
+#   - 사운드: 우주 경찰(29) · 공룡(20) 앱 BGM/효과음 mp3
+#   - UI: 우주 경찰 훈장(medal) png
+# 회사 리소스이므로 저장소(public)에는 올리지 않는다(.gitignore). 배포 전에 이 스크립트로 채운다.
+set -e
+K="${KIGLE_ROOT:-/Volumes/키글_메인/01_작업/01_앱/01_코코비}"
+OUT="${0:A:h}/../public/assets/kigle"
+[ -d "$K" ] || { echo "키글 서버가 마운트되지 않았습니다: $K"; exit 1; }
+P29="$K/29_코코비_우주_경찰"; P20="$K/20_코코비_공룡"; P56="$K/56_코코비_뱀파이어"; P57="$K/57_코코비_습관_2"
+rm -rf "$OUT"; mkdir -p "$OUT"/{spine,bg,sfx,bgm,ui}
+
+# 스파인: <대상 폴더> <원본 경로(확장자 제외)>  — 아틀라스 페이지 png 까지 함께 복사
+spine() {
+  local dst="$OUT/spine/$1" src="$2" dir="${2:h}" name="${2:t}"
+  mkdir -p "$dst"
+  cp "$src.atlas.txt" "$dst/$1.atlas.txt"; cp "$src.skel.bytes" "$dst/$1.skel.bytes"
+  grep -E '\.png$' "$src.atlas.txt" | tr -d '\r' | while read -r p; do cp "$dir/$p" "$dst/"; done
+}
+# 코코비 가족
+spine coco_space   "$P29/spine_export/00_common/coco"
+spine lobi_space   "$P29/spine_export/00_common/lobi"
+spine coco_vamp    "$P56/spine_export/00_common/coco"
+spine lobi_vamp    "$P56/spine_export/00_common/lobi"
+spine bob_vamp     "$P56/spine_export/00_common/bob"
+spine donna_vamp   "$P56/spine_export/00_common/donna"
+spine bob_home     "$P57/spine_export/00_common/bob"
+spine donna_home   "$P57/spine_export/00_common/donna"
+spine police_robot "$P29/spine_export/00_common/robot"
+# 외계 침공군
+for c in green blue yellow orange red; do spine slime_$c "$P29/spine_export/game02_color/01_color/color_slime_$c"; done
+spine slime_pop    "$P29/spine_export/game02_color/01_color/color_slime_pop"
+for c in orange pink red; do spine thief_$c "$P29/spine_export/game01_star/common/thief_$c"; done
+spine ufo          "$P29/spine_export/common03_dispatch/dispatch_obstacle_ufo"
+spine trash_robot  "$P29/spine_export/game04_trash/01_trash/trash_robot"
+spine villain      "$P29/spine_export/game04_trash/common/villain"
+spine meteor       "$P29/spine_export/common03_dispatch/dispatch_obstacle_meteor"
+
+# 배경 (챕터 1~6 + 메뉴)
+cp "$P20/02_home/home_back.jpg"                    "$OUT/bg/ch1.jpg"
+cp "$P20/00_common/loading_back_glacier.jpg"       "$OUT/bg/ch2.jpg"
+cp "$P20/00_common/loading_back_desert.jpg"        "$OUT/bg/ch3.jpg"
+cp "$P29/game05_rocket/02_cutscene/back.jpg"       "$OUT/bg/ch4.jpg"
+cp "$P29/game04_trash/01_trash/back_3.jpg"         "$OUT/bg/ch5.jpg"
+cp "$P29/game05_rocket/01_rocket/back_0.jpg"       "$OUT/bg/ch6.jpg"
+cp "$P29/02_home/back.jpg"                         "$OUT/bg/menu.jpg"
+
+# BGM
+B29="$P29/sound/Bgm"; B20="$P20/sound/Bgm"
+cp "$B29/bgm_home.mp3"        "$OUT/bgm/menu.mp3"
+cp "$B20/bgm_park_01.mp3"     "$OUT/bgm/ch1.mp3"
+cp "$B20/bgm_glacier_01.mp3"  "$OUT/bgm/ch2.mp3"
+cp "$B20/bgm_desert_01.mp3"   "$OUT/bgm/ch3.mp3"
+cp "$B29/bgm_rocket_01.mp3"   "$OUT/bgm/ch4.mp3"
+cp "$B29/bgm_trash_01.mp3"    "$OUT/bgm/ch5.mp3"
+cp "$B20/bgm_arena_01.mp3"    "$OUT/bgm/boss.mp3"
+cp "$B29/bgm_intro.mp3"       "$OUT/bgm/result.mp3"
+
+# 효과음: <이름> <원본>
+E29="$P29/sound/Eff"; E20="$P20/sound/Eff"
+sfx() { cp "$2" "$OUT/sfx/$1.mp3"; }
+sfx pull        "$E29/eff_rope_pull.mp3"
+sfx launch      "$E29/eff_spring_01.mp3"
+sfx whoosh      "$E29/eff_bomb_whoosh.mp3"
+sfx land        "$E20/eff_cocobi_landing.mp3"
+sfx hit_block   "$E29/eff_object_land_01.mp3"
+sfx hit_metal   "$E29/eff_panel_cracking.mp3"
+sfx break_block "$E29/eff_panel_break.mp3"
+sfx break_rock  "$E29/eff_rock_crash.mp3"
+sfx slime_hit   "$E29/eff_slime_01.mp3"
+sfx slime_pop   "$E29/eff_water_ball_pop.mp3"
+sfx alien_hit   "$E29/eff_alien_bounce.mp3"
+sfx alien_die1  "$E29/eff_aliens_die_01.mp3"
+sfx alien_die2  "$E29/eff_aliens_die_02.mp3"
+sfx alien_die3  "$E29/eff_aliens_die_03.mp3"
+sfx ufo_crash   "$E29/eff_spaceship_crash_01.mp3"
+sfx boss_hit    "$E29/eff_alien_boss_hit_01.mp3"
+sfx boss_angry  "$E29/eff_alien_boss_angry.mp3"
+sfx boss_die    "$E29/eff_alien_boom.mp3"
+sfx boss_warn   "$E29/eff_alien_warning.mp3"
+sfx skill_lobi  "$E29/eff_item_thunder_01.mp3"
+sfx skill_coco  "$E29/eff_star_boing_01.mp3"
+sfx skill_papa  "$E29/eff_bomb_01.mp3"
+sfx skill_mama  "$E29/eff_rocket_launch.mp3"
+sfx clear       "$E29/eff_get_medal.mp3"
+sfx firework    "$E29/eff_fire_work.mp3"
+sfx fail        "$E29/eff_alien_sad.mp3"
+sfx card        "$E29/eff_get_sticker.mp3"
+sfx click       "$E29/eff_button_08.mp3"
+sfx select      "$E29/eff_object_select_01.mp3"
+sfx coin        "$E20/eff_coin_use.mp3"
+sfx gacha_roll  "$E29/eff_scan.mp3"
+sfx gacha_get   "$E29/eff_hidden_medal.mp3"
+sfx upgrade     "$E20/eff_dino_upgrade_01.mp3"
+sfx crit        "$E29/eff_item_hammer_01.mp3"
+sfx intro       "$E29/eff_intro_warn.mp3"
+
+# UI: 훈장
+for i in 00 01 02 03 04 05 06 07 08 09 10 11; do sips -Z 192 "$P29/00_common/medal_$i.png" --out "$OUT/ui/medal_$i.png" >/dev/null; done
+
+du -sh "$OUT" "$OUT"/*

@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sprite lab</title>
+<body style="margin:0;background:#7a8fa6">
+<canvas id="c" width="1600" height="900" style="width:1600px;height:900px"></canvas>
+<script src="../public/js/vendor/spine-canvas.js"></script>
+<script type="module">
+  import { preloadRigs, drawSprite, sprite } from '../public/js/game/sprites.js';
+  const ctx = document.getElementById('c').getContext('2d');
+  window.lab = { preloadRigs, drawSprite, sprite, ctx };
+  // 그리드: items = [{def, h, label}]
+  window.grid = async (items, cols = 8, cellW = 200, cellH = 220, t = 0) => {
+    await preloadRigs(items.map((i) => i.def.rig));
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#7a8fa6'; ctx.fillRect(0, 0, 1600, 900);
+    const t0 = performance.now(); const out = [];
+    items.forEach((it, i) => {
+      const x = (i % cols) * cellW + cellW / 2, y = Math.floor(i / cols) * cellH + cellH - 30;
+      ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.strokeRect(x - cellW / 2, y - cellH + 30, cellW, cellH);
+      const ok = drawSprite(ctx, it.def, x, it.anchor === 'center' ? y - it.h / 2 : y, { h: it.h, anchor: it.anchor || 'bottom', t, angle: it.angle || 0 });
+      ctx.fillStyle = ok ? '#fff' : '#f55'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(it.label || it.def.anim, x, y + 18);
+      out.push(ok);
+    });
+    return { ms: Math.round(performance.now() - t0), ok: out.filter(Boolean).length, n: out.length };
+  };
+  window.ready = true;
+</script>

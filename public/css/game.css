@@ -147,3 +147,13 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
   .tabs button.on { background: #F5ECE6; color: #1A1311; }
   .panel .pill { background: #1A1311; }
 }
+
+/* ── 키글 코코비 리소스 (가족 · 사운드 · 훈장) ── */
+.menu-family { display: block; width: 100%; height: auto; aspect-ratio: 560 / 170; margin: 2px 0 6px; }
+.sound-row { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+.chip { padding: 6px 12px; font-size: 13px; border-radius: 999px; box-shadow: 0 2px 0 var(--line-strong); }
+.chip.off { opacity: .6; }
+.ach .medal { width: 52px; height: 46px; object-fit: contain; flex: none; }
+.res-ach span { display: inline-flex; align-items: center; gap: 4px; }
+.res-ach img { width: 22px; height: 20px; object-fit: contain; }
+.skin canvas { width: 110px; height: 92px; }
