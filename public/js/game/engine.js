@@ -1,6 +1,6 @@
 // 물리 새총 엔진 — Matter.js(전역 Matter) + 직접 그리는 Canvas 렌더러
 //  · 당겨서 쏘기(궤적 미리보기) · 충돌 데미지 · 블록 붕괴 · 캐릭터 스킬 · 파티클
-import { CHAR, MATERIALS, ALIENS, skinStats, SKIN, chapterInfo, charSprite, RIG_POSES, ALIEN_LOOKS, alienVariant, CHARACTERS } from './data.js';
+import { CHAR, MATERIALS, ALIENS, skinStats, SKIN, chapterInfo, charSprite, RIG_POSES, ALIEN_LOOKS, alienVariant, CHARACTERS, CHAR_LINES } from './data.js';
 import { WORLD } from './stagegen.js';
 import { mulberry32, hash32 } from './rng.js';
 import { drawSprite, warm } from './sprites.js';
@@ -17,6 +17,49 @@ const MAX_SPEED = 42;
 const GRAVITY_STEP = 1 * 0.001 * BASE_DT * BASE_DT; // 기준 스텝당 중력 가속 (궤적 미리보기용)
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const QUEUE_SHOW = 6; // 대기열에 그리는 최대 인원 (나머지는 +N)
+
+// 착지 찌그러짐 / 공중 늘어남
+function squash(now, land, inAir) {
+  if (inAir) return { sx: 0.94, sy: 1.08 };
+  const v = (now - land) / 180;
+  if (v < 0 || v >= 1) return null;
+  const k = Math.sin(Math.PI * v);
+  return { sx: 1 + 0.16 * k, sy: 1 - 0.2 * k };
+}
+
+const easeOutBack = (u) => { const c = 1.9; return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2); };
+
+// 말풍선: 꼬리 끝(ax, ay)을 기준으로 뿅 커졌다가(오버슈트) 잠시 뒤 쏙 들어간다. 끝나면 false
+function drawBubble(ctx, b, ax, ay, now, viewScale) {
+  const age = now - b.t0;
+  let s;
+  if (age < 0) return true;
+  if (age < 280) s = easeOutBack(age / 280);
+  else if (age < b.dur) s = 1 + 0.03 * Math.sin((age - 280) / 140);
+  else { s = 1 - (age - b.dur) / 170; if (s <= 0) return false; }
+  const fs = Math.max(22, 14 / (viewScale || 1)); // 작은 화면에서도 14px 이상
+  const c = CHAR[b.id] || {};
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.scale(s, s);
+  ctx.font = `900 ${fs}px "Noto Sans KR", system-ui, sans-serif`;
+  const tw = ctx.measureText(b.text).width;
+  const padX = fs * 0.75, h = fs * 2, w = tw + padX * 2;
+  const bx = -fs * 1.1, by = -h - fs * 0.7, R = fs * 0.75;
+  const t1 = bx + fs * 0.8, t2 = bx + fs * 1.9; // 꼬리 밑변
+  ctx.fillStyle = 'rgba(46, 33, 28, .22)';
+  roundRect(ctx, bx, by + 5, w, h, R); ctx.fill();
+  ctx.lineWidth = Math.max(3, fs * 0.14); ctx.lineJoin = 'round';
+  ctx.strokeStyle = c.spike || '#2E211C'; ctx.fillStyle = '#fff';
+  roundRect(ctx, bx, by, w, h, R); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(t1, by + h - 2); ctx.lineTo(0, 0); ctx.lineTo(t2, by + h - 2); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(t1, by + h - 1); ctx.lineTo(0, 0); ctx.lineTo(t2, by + h - 1); ctx.stroke();
+  ctx.fillStyle = '#2E211C'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(b.text, bx + padX, by + h / 2 + fs * 0.04);
+  ctx.restore();
+  return true;
+}
 const len = (x, y) => Math.hypot(x, y);
 
 export class Game {
@@ -51,6 +94,8 @@ export class Game {
     this.shotsLeft = loadout.shots;
     this.charId = loadout.charId || 'lobi';
     this.state = 'aiming';
+    this.bubble = null;
+    this._cleared = false;
     this.stats = { score: 0, kills: 0, bossKills: 0, bestMultiKill: 0, lastShotClear: false, blocksBroken: 0, crits: 0 };
     this.shotKills = 0;
     this.damageOn = false;
@@ -94,6 +139,9 @@ export class Game {
     // 쌓인 구조물이 자리를 잡을 때까지 데미지 없이 미리 돌린다
     for (let i = 0; i < 90; i++) this._step();
     this.damageOn = true;
+    // 남은 발사만큼 새총 왼쪽에 줄을 세우고, 첫 타자가 통통 뛰어 올라탄다
+    this._initLineup(loadout.shots, this.charId);
+    this._layoutLineup();
     this._emitHud();
     this.running = true;
     this._last = performance.now();
@@ -107,7 +155,7 @@ export class Game {
     for (const c of CHARACTERS) {
       const sk = this.loadout.skins[c.id];
       const look = SKIN[sk?.skinId] || SKIN[`${c.id}_normal`];
-      defs.push(charSprite(look, 'idle', true), charSprite(look, 'fly', true));
+      defs.push(charSprite(look, 'idle', true), charSprite(look, 'fly', true), charSprite(look, 'happy', true));
     }
     for (const b of Composite.allBodies(this.world)) if (b.game?.kind === 'alien') defs.push(...alienDefs(b.game));
     defs.push(ROBOT_IDLE);
@@ -128,8 +176,100 @@ export class Game {
 
   setChar(id) {
     if (!CHAR[id]) return;
+    if (this.state === 'aiming' && this.actors?.length && this.actors[0].id !== id) {
+      const k = this.actors.findIndex((a, i) => i > 0 && a.id === id);
+      if (k > 0) {
+        // 줄에 서 있던 캐릭터와 자리 바꾸기 — 서로 통통 뛰어 교대
+        [this.actors[0], this.actors[k]] = [this.actors[k], this.actors[0]];
+      } else {
+        // 줄에 없는 캐릭터: 새총 위에서 폴짝 뛰며 바뀐다
+        const a = this.actors[0];
+        a.id = id;
+        if (!a.path.length) a.path = [{ fx: a.x, fy: a.y, tx: a.x, ty: a.y, h: 40, dur: 320, t0: this.time, toSling: true }];
+      }
+      this.pull = null;
+      this.bubble = null;
+      this.charId = id;
+      this._layoutLineup();
+    }
     this.charId = id;
     this._emitHud();
+  }
+
+  // ── 대기열: 남은 발사 = 새총 왼쪽에 줄 선 머리들 ─────────────
+  _initLineup(n, first) {
+    const ids = CHARACTERS.map((c) => c.id);
+    const k = Math.max(0, ids.indexOf(first));
+    this.actors = Array.from({ length: Math.max(0, n) }, (_, i) => ({ id: ids[(k + i) % ids.length], x: 0, y: 0, path: [], land: -1e9 }));
+    const gap = this._queueGap(this.actors.length);
+    this.actors.forEach((a, i) => { const p = this._slotPos(i, a.id, gap); a.x = p.x; a.y = p.y; });
+  }
+
+  _queueGap(q) { return clamp(150 / Math.max(1, q - 1), 30, 46); }
+
+  _groundAt(x) {
+    const sl = this.stage.sling, h = this.stage.hill;
+    return h > 0 && Math.abs(x - sl.x) < 104 ? WORLD.groundY - h : WORLD.groundY;
+  }
+
+  _slotPos(k, id, gap) {
+    const x = this.stage.sling.x - 64 - Math.min(k, QUEUE_SHOW - 1) * gap;
+    return { x, y: this._groundAt(x) - this.projStats(id).r * 1.22 };
+  }
+
+  // 각자 있어야 할 자리를 정하고, 달라졌으면 통통 뛰어서 이동 (앞사람부터 차례로)
+  _layoutLineup() {
+    const sl = this.stage.sling;
+    const loaded = this.state === 'aiming';
+    const gap = this._queueGap(this.actors.length - (loaded ? 1 : 0));
+    this.actors.forEach((a, i) => {
+      const toSling = loaded && i === 0;
+      const to = toSling ? { x: sl.x, y: sl.y } : this._slotPos(i - (loaded ? 1 : 0), a.id, gap);
+      const end = a.path.length ? a.path[a.path.length - 1] : { tx: a.x, ty: a.y };
+      if (Math.hypot(to.x - end.tx, to.y - end.ty) < 1) return;
+      if (toSling) {
+        // 통(바닥에서 한 번) → 통(새총으로 크게)
+        const mx = sl.x - 30, my = this._groundAt(mx) - this.projStats(a.id).r * 1.22;
+        a.path = [
+          { fx: a.x, fy: a.y, tx: mx, ty: my, h: 34, dur: 300, t0: this.time },
+          { tx: to.x, ty: to.y, h: 70, dur: 430, toSling: true },
+        ];
+      } else {
+        a.path = [{ fx: a.x, fy: a.y, tx: to.x, ty: to.y, h: Math.abs(to.x - a.x) > 60 ? 60 : 24, dur: 360, t0: this.time + 120 + i * 80 }];
+      }
+    });
+  }
+
+  _updateLineup() {
+    if (!this.actors) return;
+    for (const a of this.actors) {
+      const h = a.path[0];
+      if (!h || this.time < h.t0) continue;
+      const u = Math.min(1, (this.time - h.t0) / h.dur);
+      a.x = h.fx + (h.tx - h.fx) * u;
+      a.y = h.fy + (h.ty - h.fy) * u - h.h * 4 * u * (1 - u);
+      if (u < 1) continue;
+      a.path.shift();
+      a.land = this.time;
+      const nx = a.path[0];
+      if (nx) { nx.fx = a.x; nx.fy = a.y; nx.t0 = this.time; }
+      sfx(h.toSling ? 'select' : 'land', { vol: h.toSling ? 0.8 : 0.25, rate: 1.15, pan: -0.6 });
+      if (h.toSling && a === this.actors[0] && this.state === 'aiming') this._say(a.id);
+    }
+  }
+
+  loading() { return this.state === 'aiming' && !!this.actors?.[0]?.path.length; }
+
+  _say(id) {
+    const L = CHAR_LINES[id];
+    if (!L) return;
+    let pool = L.load;
+    if (this.shotsLeft === 1 && this.loadout.shots > 1) pool = L.last;
+    else if (this.stage.params.boss && Math.random() < 0.5) pool = L.boss;
+    let text = pool[Math.floor(Math.random() * pool.length)];
+    if (text === this._lastLine && pool.length > 1) text = pool[(pool.indexOf(text) + 1) % pool.length];
+    this._lastLine = text;
+    this.bubble = { id, text, t0: this.time, dur: 2100 };
   }
 
   // ── 투사체 능력치 (스킨 + 런 카드) ──────────────────
@@ -178,6 +318,7 @@ export class Game {
     if (this.state !== 'done') this._step();
     this._updateParticles();
     this._updateProjectiles();
+    this._updateLineup();
     this._updateState();
   }
 
@@ -335,6 +476,8 @@ export class Game {
     const x = this.stage.sling.x, y = this.stage.sling.y;
     const body = this._makeProjectile(x, y, st, { x: Math.cos(ang) * speed, y: Math.sin(ang) * speed });
     this.shotsLeft--;
+    this.actors?.shift();
+    this.bubble = null;
     this.shotKills = 0;
     sfx('launch', { vol: 0.6 + 0.4 * f }); sfx('whoosh', { vol: f });
     this.state = 'flying';
@@ -463,7 +606,9 @@ export class Game {
           // 다음 발 준비: 멈춘 공룡볼은 치운다
           for (const p of this.projectiles) if (p.body) { Composite.remove(this.world, p.body); p.body = null; }
           this.projectiles = [];
+          if (this.actors?.[0]) this.charId = this.actors[0].id;
           this._enter('aiming');
+          this._layoutLineup();
         } else this._finish(false);
       }
     } else if (this.state === 'clearing') {
@@ -482,6 +627,7 @@ export class Game {
   }
 
   _finish(cleared) {
+    this._cleared = cleared;
     this.state = 'done';
     this._emitHud();
     this.hooks.onStageEnd?.({ cleared, shotsLeft: this.shotsLeft, ...this.stats });
@@ -527,6 +673,8 @@ export class Game {
     const w = this._toWorld(e);
     this.pointer = { ...w, down: true, fresh: true };
     if (this.state === 'aiming' && w.x < WORLD.w * 0.5) {
+      if (this.loading()) return; // 아직 올라타는 중
+      if (this.bubble) this.bubble.dur = Math.min(this.bubble.dur, this.time - this.bubble.t0);
       this.pull = { x: 0, y: 0 };
       this._dragStart = w;
       sfx('pull');
@@ -626,6 +774,7 @@ export class Game {
     const lp = loaded ? { x: sl.x + (this.pull?.x || 0), y: sl.y + (this.pull?.y || 0) } : null;
     drawSlingBack(ctx, sl, this.stage, lp);
     drawMascot(ctx, sl, this.time, this.state === 'clearing');
+    this._drawQueue(ctx);
 
     for (const b of bodies) if (b.game?.kind === 'block') drawBlock(ctx, b);
     for (const b of bodies) if (b.game?.kind === 'alien') drawAlien(ctx, b, this.time);
@@ -638,13 +787,60 @@ export class Game {
       if (p.trail.length > 1) drawTrail(ctx, p);
       if (p.body) drawDino(ctx, p.body.position.x, p.body.position.y, p.r, p.body.angle, p.look, { head: true, grade: p.stats.grade, time: this.time, dash: p.dashUntil && this.time < p.dashUntil, vel: Body.getVelocity(p.body), phase: p.born / 1000 });
     }
+    let bubbleAt = null;
     if (loaded) {
-      const st = this.projStats(this.charId);
-      drawDino(ctx, lp.x, lp.y, st.r, 0, st.look, { head: true, grade: st.grade, time: this.time, pose: 'idle' });
+      const a = this.actors?.[0];
+      const st = this.projStats(a ? a.id : this.charId);
+      const hop = a && a.path.length;
+      const at = hop ? { x: a.x, y: a.y } : lp;
+      const sq = a ? squash(this.time, a.land, hop) : null;
+      if (!hop || a.path[0].t0 <= this.time) drawDino(ctx, at.x, at.y, st.r, 0, st.look, { head: true, grade: st.grade, time: this.time, pose: 'idle', ...sq });
+      bubbleAt = { x: at.x + st.r * 0.2, y: at.y - st.r * 1.25 };
     }
     drawSlingFront(ctx, sl, lp);
 
     drawParticles(ctx, this.particles);
+    if (this.bubble && bubbleAt && !drawBubble(ctx, this.bubble, bubbleAt.x, bubbleAt.y, this.time, this.view.s)) this.bubble = null;
+  }
+
+  // 줄 선 머리들: 제자리에서 가끔 통통, 클리어하면 신나서 폴짝폴짝
+  _drawQueue(ctx) {
+    if (!this.actors) return;
+    const from = this.state === 'aiming' ? 1 : 0;
+    const party = this.state === 'clearing' || (this.state === 'done' && this._cleared);
+    const shown = [];
+    for (let i = from; i < this.actors.length; i++) {
+      const k = i - from;
+      if (k >= QUEUE_SHOW) break;
+      shown.push([i, k]);
+    }
+    for (let j = shown.length - 1; j >= 0; j--) {
+      const [i, k] = shown[j];
+      const a = this.actors[i];
+      const st = this.projStats(a.id);
+      const hop = a.path.length > 0 && a.path[0].t0 <= this.time;
+      let bob = 0;
+      if (!hop) {
+        const P = party ? 520 : 1600, H = party ? 26 : 10, len = party ? 360 : 260;
+        const local = (this.time + k * 410) % P;
+        if (local < len) bob = -H * Math.sin((Math.PI * local) / len);
+      }
+      const sq = squash(this.time, a.land, hop);
+      // 그림자
+      const gy = this._groundAt(a.x);
+      ctx.fillStyle = 'rgba(0, 0, 0, .18)';
+      ctx.beginPath(); ctx.ellipse(a.x, gy - 2, st.r * (0.95 + bob / 60), st.r * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+      drawDino(ctx, a.x, a.y + bob, st.r, 0, st.look, { head: true, grade: st.grade, time: this.time, phase: k * 0.31, pose: party ? 'happy' : 'idle', ...sq });
+    }
+    const extra = this.actors.length - from - QUEUE_SHOW;
+    if (extra > 0) {
+      const [i] = shown[shown.length - 1];
+      const a = this.actors[i];
+      ctx.font = '900 20px "Noto Sans KR", system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5; ctx.strokeStyle = '#2E211C'; ctx.fillStyle = '#fff';
+      ctx.strokeText(`+${extra}`, a.x - 30, a.y - 30); ctx.fillText(`+${extra}`, a.x - 30, a.y - 30);
+    }
   }
 
   _drawTrajectory(ctx) {
@@ -1020,7 +1216,7 @@ function drawCocobi(ctx, x, y, r, look, opts) {
     g.addColorStop(0, (look.aura || '#FFFFFF') + 'AA'); g.addColorStop(1, (look.aura || '#FFFFFF') + '00');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
   }
-  const o = { anchor: 'center', angle: ang, flip, t: opts.time || 0, phase: opts.phase || 0 };
+  const o = { anchor: 'center', angle: ang, flip, t: opts.time || 0, phase: opts.phase || 0, sx: opts.sx, sy: opts.sy };
   if (opts.head && drawSprite(ctx, charSprite(look, pose, true), x, y, { ...o, fit: r * HEAD_FIT })) return true;
   return drawSprite(ctx, charSprite(look, pose), x, y, { ...o, h: r * CHAR_H });
 }

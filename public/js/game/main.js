@@ -345,6 +345,8 @@ function markPicker() { for (const b of $('picker').children) b.classList.toggle
 
 function onHud(h) {
   if (!run) return;
+  // 줄 선 순서대로 다음 타자가 올라타면 아래 선택 버튼도 따라간다
+  if (h.charId && h.charId !== selectedChar) { selectedChar = h.charId; markPicker(); }
   $('hud-aliens').textContent = h.aliensLeft;
   $('hud-score').textContent = fmt(run.score + h.score);
   const total = currentLoadout?.shots || h.shotsLeft;

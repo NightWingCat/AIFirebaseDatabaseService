@@ -36,9 +36,10 @@ button small { font-weight: 700; opacity: .8; font-size: 12px; }
 .shots span { width: 18px; height: 18px; border-radius: 50%; background: #FFC34A; border: 2px solid rgba(46, 33, 28, .6); }
 .shots span.used { background: rgba(255, 255, 255, .25); }
 
-.picker { position: absolute; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
-.picker button { flex-direction: column; padding: 4px 6px 6px; border-radius: 14px; min-width: 64px; background: rgba(255, 251, 245, .92); }
-.picker button canvas { width: 48px; height: 44px; }
+/* 캐릭터 선택은 왼쪽 위 — 아래쪽 땅에는 남은 발사(머리)들이 줄을 선다 */
+.picker { position: absolute; left: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 74px); display: flex; gap: 8px; }
+.picker button { flex-direction: column; padding: 3px 6px 5px; border-radius: 14px; min-width: 60px; background: rgba(255, 251, 245, .88); }
+.picker button canvas { width: 42px; height: 38px; }
 .picker button span { font-size: 11px; line-height: 1.1; }
 .picker button.on { border-color: var(--brown); background: #fff; outline: 3px solid rgba(156, 88, 67, .35); }
 .picker button:disabled { opacity: .55; }
