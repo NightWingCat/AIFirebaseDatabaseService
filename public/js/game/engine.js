@@ -1506,6 +1506,8 @@ export class Game {
       bubbleAt = { x: at.x + st.r * 0.2, y: at.y - st.r * 1.25 };
     }
     drawSlingFront(ctx, sl, gy, lp);
+    // 화면 위 새총 발밑 위치를 알려 준다 (카드 현황 패널이 새총 곁을 따라다니게 — 흔들림은 빼고)
+    this.hooks.onSling?.((sl.x - this.cam.x) * S + V.cw / 2, (gy - this.cam.y) * S + V.ch / 2);
 
     drawFx(ctx, this.particles, tk);
     if (this.bubble && bubbleAt && !drawBubble(ctx, this.bubble, bubbleAt.x, bubbleAt.y, t, S)) this.bubble = null;

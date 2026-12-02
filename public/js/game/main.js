@@ -59,7 +59,7 @@ const [pl] = await Promise.all([
   Promise.race([preloadRigs(RIGS), new Promise((r) => setTimeout(r, 15000))]),
 ]);
 
-const game = new Game($('stage'), { onHud, onStageEnd });
+const game = new Game($('stage'), { onHud, onStageEnd, onSling: placeBuffs });
 window.__game = game;
 
 $('m-admin').hidden = !isAdmin;
@@ -551,6 +551,23 @@ function renderBuffs(charId) {
   const paint = () => { for (const cv of box.querySelectorAll('canvas')) { const id = cv.dataset.id; drawCardArt(cv.getContext('2d'), cv.width, cv.height, id, CARD[id].global ? null : lookOf(charId), family, 1700); } };
   paint(); setTimeout(paint, 300); setTimeout(paint, 1200);
   box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+  bfSize = null; bfAt = ''; // 내용이 바뀌면 크기를 다시 재서 자리 잡기
+}
+// 카드 현황 패널은 새총 발밑 오른쪽(⟳ 교체 버튼 옆)을 따라다닌다 — 화면 가장자리에선 16px 여백을 두고 멈춤
+let bfSize = null, bfAt = '';
+function placeBuffs(sx, sy) {
+  const box = $('buffs');
+  if (!box || box.hidden) return;
+  const host = box.offsetParent;
+  if (!host) return;
+  if (!bfSize) bfSize = { w: box.offsetWidth, h: box.offsetHeight };
+  const m = 16, narrow = host.clientWidth <= 640;
+  const L = Math.round(Math.max(m, Math.min(host.clientWidth - bfSize.w - m, sx + 6)));
+  const T = Math.round(Math.max(130, Math.min(host.clientHeight - bfSize.h - (narrow ? 64 : m), sy + 20)));
+  const at = `${L},${T}`;
+  if (at === bfAt) return;
+  bfAt = at;
+  box.style.left = `${L}px`; box.style.top = `${T}px`; box.style.bottom = 'auto';
 }
 // 카드 id 를 k 장 겹쳤을 때의 합계 효과 줄 (BUFF_STATS 기준, 음수면 디버프)
 function cardEffect(id, k) {
@@ -565,6 +582,7 @@ function onHud(h) {
   if (h.charId && h.charId !== selectedChar) { selectedChar = h.charId; markPicker(); }
   // 왼쪽 아래(새총 곁): 지금 장전된 캐릭터가 받은 카드 · 합계 버프 (다음 타자가 올라타면 바뀐다)
   if (h.state === 'aiming' && h.charId && h.charId !== buffsFor) renderBuffs(h.charId);
+  $('buffs')?.classList.toggle('away', h.state !== 'aiming'); // 날아가는 동안은 살짝 숨김 (카메라가 새총을 떠나므로)
   $('hud-aliens').textContent = h.aliensLeft;
   $('hud-score').textContent = fmt(run.score + h.score);
   const total = currentLoadout?.shots || h.shotsLeft;
