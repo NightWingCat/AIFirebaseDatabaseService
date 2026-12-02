@@ -9,6 +9,14 @@ set -e
 K="${KIGLE_ROOT:-/Volumes/키글_메인/01_작업/01_앱/01_코코비}"
 OUT="${0:A:h}/../public/assets/kigle"
 [ -d "$K" ] || { echo "키글 서버가 마운트되지 않았습니다: $K"; exit 1; }
+# 키글 서버는 읽기 전용으로만 쓴다 — 원본 수정·삭제 금지, 필요한 파일은 복사해 와서 가공한다.
+# 아래 rm/cp/sips 는 모두 저장소 안의 $OUT 에만 쓴다. 혹시라도 $OUT 이 서버 쪽을 가리키면 중단.
+OUT="${OUT:A}"
+case "$OUT" in
+  /Volumes/*|"${K:A}"*) echo "중단: 출력 경로가 키글 서버를 가리킵니다 ($OUT)"; exit 1 ;;
+  */public/assets/kigle) ;;
+  *) echo "중단: 예상하지 못한 출력 경로 ($OUT)"; exit 1 ;;
+esac
 P29="$K/29_코코비_우주_경찰"; P20="$K/20_코코비_공룡"; P56="$K/56_코코비_뱀파이어"; P57="$K/57_코코비_습관_2"
 rm -rf "$OUT"; mkdir -p "$OUT"/{spine,bg,sfx,bgm,ui}
 
