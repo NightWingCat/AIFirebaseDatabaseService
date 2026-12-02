@@ -279,7 +279,7 @@ async function loadRank() {
     const rk = await getDocs(query(collection(db, 'rankings'), orderBy('bestStage', 'desc'), limit(50)));
     $('rank-rows').innerHTML = rk.docs.map((d, i) => { const x = d.data(); return `<tr><td>${i + 1}</td><td>${esc(x.name)}</td><td>${x.bestStage}</td><td>${fmt(x.bestScore)}</td><td>${fmt(x.totalKills)}</td><td>${x.skinCount}/20</td></tr>`; }).join('') || '<tr><td colspan="6" class="note">기록 없음</td></tr>';
     const runs = await getDocs(query(collection(db, 'runs'), orderBy('endedAt', 'desc'), limit(30)));
-    $('run-rows').innerHTML = runs.docs.map((d) => { const x = d.data(); return `<tr><td>${x.endedAt ? x.endedAt.toDate().toLocaleString('ko-KR') : '-'}</td><td>${esc(x.name)}</td><td>${x.stageReached}</td><td>${fmt(x.score)}</td><td>${x.kills}</td><td>${x.goldEarned}</td><td>${esc((x.cards || []).map((c) => CARD[c]?.name || c).join(', '))}</td><td>${x.result === 'quit' ? '포기' : '실패'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="note">기록 없음</td></tr>';
+    $('run-rows').innerHTML = runs.docs.map((d) => { const x = d.data(); return `<tr><td>${x.endedAt ? x.endedAt.toDate().toLocaleString('ko-KR') : '-'}</td><td>${esc(x.name)}</td><td>${x.stageReached}</td><td>${fmt(x.score)}</td><td>${x.kills}</td><td>${x.goldEarned}</td><td>${esc((x.cards || []).map((c) => (([id, ch]) => (CARD[id]?.name || id) + (ch ? `:${ch}` : ''))(c.split('@'))).join(', '))}</td><td>${x.result === 'quit' ? '포기' : '실패'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="note">기록 없음</td></tr>';
   } catch (e) { $('rank-rows').innerHTML = `<tr><td colspan="6" class="msg err">${esc(e.code || e.message)}</td></tr>`; }
 }
 

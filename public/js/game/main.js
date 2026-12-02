@@ -8,7 +8,7 @@ import { generateStage } from './stagegen.js';
 import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
-  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
+  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, ACHIEVEMENTS, ACH, chapterInfo, skinStats, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
   ACH_MEDAL, ALIEN_LOOKS,
 } from './data.js';
 import {
@@ -157,7 +157,7 @@ const confirmQuit = () => true; // 런 도중 새 출격 = 현재 런 포기 (�
 // ── 런 ───────────────────────────────────────────
 function newRun(seed, practice) {
   return {
-    seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], mods: freshMods(), bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
+    seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], mods: freshMods(), stars: 0, bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
     startedAt: Date.now(), practice,
   };
 }
@@ -209,8 +209,10 @@ function onStageEnd(res) {
   if (!res.cleared) { sfx('fail'); setTimeout(() => endRun('fail'), 600); return; }
   sfx('clear'); setTimeout(() => sfx('firework'), 350);
 
-  const bonus = 1000 * run.stage + res.shotsLeft * 1500;
-  const gold = P.gold + res.shotsLeft * 10;
+  const nStars = (res.rating || [true]).filter(Boolean).length;
+  run.stars += nStars;
+  const bonus = 1000 * run.stage + res.shotsLeft * 1500 + nStars * 500;
+  const gold = P.gold + res.shotsLeft * 10 + (nStars - 1) * 10;
   run.score += bonus;
   run.gold += gold;
   $('hud-score').textContent = fmt(run.score);
@@ -223,38 +225,87 @@ function showCards(bonus, gold, res) {
   $('clear-eyebrow').textContent = `STAGE ${run.stage} CLEAR`;
   $('clear-title').textContent = run.stage % D.chapterLength === 0 ? '침공군 대장 격파!' : '스테이지 클리어!';
   $('clear-sub').textContent = `클리어 보너스 +${fmt(bonus)}점 · 🪙 +${gold} · 남은 발사 ${res.shotsLeft} · 누적 ${fmt(run.score)}점`;
+  // 별 3개: 땅! 땅! 땅! 박힌 다음 카드가 펼쳐진다
+  const rating = res.rating || [true, false, false];
+  const conds = [
+    '행성 파괴',
+    `헛방 없이 (${res.used ?? '?'}/${res.need ?? '?'}발)`,
+    `하늘길 별 40%↑ (${res.starGot ?? 0}/${res.starTotal ?? 0})`,
+  ];
+  const starBox = $('clear-stars');
+  starBox.innerHTML = '';
+  rating.forEach((on, i) => {
+    const el = document.createElement('div');
+    el.className = `cstar${on ? ' on' : ''}`;
+    el.innerHTML = `<span class="s">★</span><small></small>`;
+    el.querySelector('small').textContent = conds[i];
+    starBox.append(el);
+    setTimeout(() => {
+      el.classList.add('stamp');
+      if (on) { sfx('planet_hit', { vol: 0.9, rate: 0.9 + i * 0.15 }); sfx('star', { vol: 0.7, rate: 1 + i * 0.12 }); }
+      else sfx('land', { vol: 0.5 });
+      if (on) { const p = $('ov-cards').querySelector('.panel'); p.classList.remove('thud'); void p.offsetWidth; p.classList.add('thud'); }
+    }, 350 + i * 420);
+  });
   const picks = drawCards();
   const box = $('cards');
   box.innerHTML = '';
+  box.classList.remove('show');
   const label = { growth: '캐릭터 성장', scale: '크기', power: '위력' };
-  for (const c of picks) {
+  picks.forEach(({ card: c, char }, k) => {
+    const ch = char ? CHAR[char] : null;
     const b = document.createElement('button');
-    b.className = `card${c.rare ? ' rare' : ''}`;
+    b.className = `card ${c.group}${c.rare ? ' rare' : ''}`;
+    b.style.setProperty('--d', `${k * 0.09}s`);
+    if (ch) b.style.setProperty('--cc', ch.color);
     b.dataset.sfx = 'card';
-    b.innerHTML = `<span class="ic ${c.group}">${cardIcon(c.id)}</span><span class="grp ${c.group}">${label[c.group]}${c.rare ? ' · 희귀' : ''}</span><b></b><p></p>`;
-    b.querySelector('b').textContent = c.name;
-    b.querySelector('p').textContent = c.desc;
+    b.innerHTML = `<span class="ic ${c.group}">${cardIcon(c.id)}</span>
+      <div class="art"><canvas width="220" height="150"></canvas><span class="who"></span></div>
+      <span class="grp ${c.group}">${label[c.group]}${c.rare ? ' · 희귀' : ''}</span><b></b><p></p>`;
+    b.querySelector('b').textContent = ch ? `${c.name} : ${ch.name}` : c.name;
+    b.querySelector('p').textContent = ch ? `${ch.name}만 ${c.desc}` : `모두 ${c.desc}`;
+    b.querySelector('.who').textContent = ch ? `${ch.name} 전용` : '코코비 가족 모두';
+    const cv = b.querySelector('canvas'), ctx = cv.getContext('2d');
+    if (ch) { ctx.translate(0, 12); drawCocobiFit(ctx, SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`], cv.width, cv.height - 14, { pose: 'happy' }); }
+    else CHARACTERS.forEach((cc, i) => { ctx.save(); ctx.translate(i * 52 - 2, 30); drawCocobiFit(ctx, SKIN[pl.equipped[cc.id]] || SKIN[`${cc.id}_normal`], 70, 90); ctx.restore(); });
     b.onclick = () => {
+      if (!box.classList.contains('show')) return;
       sfx('card');
-      c.apply(run.mods);
-      run.cards.push(c.id);
+      applyCard(run.mods, c.id, char);
+      run.cards.push(char ? `${c.id}@${char}` : c.id);
       run.stage++;
       playStage();
     };
     box.append(b);
-  }
-  $('mods-line').textContent = run.cards.length ? `보유 강화: ${run.cards.map((id) => CARD[id].name).join(' · ')}` : '';
+  });
+  setTimeout(() => { box.classList.add('show'); sfx('card', { vol: 0.5 }); }, 350 + 3 * 420 + 250);
+  $('mods-line').textContent = run.cards.length ? `보유 강화: ${modsSummary()}` : '';
   show('ov-cards');
 }
+// 보유 강화 요약 — 캐릭터별로 묶어서
+function modsSummary() {
+  const by = {};
+  for (const e of run.cards) { const [id, ch] = e.split('@'); (by[ch || 'all'] ||= []).push(CARD[id]?.name || id); }
+  return Object.entries(by).map(([k, v]) => `${k === 'all' ? '모두' : CHAR[k]?.name || k}: ${v.join('·')}`).join(' / ');
+}
 
-// 분류(성장/크기/위력)마다 1장씩, 희귀 15%
+// 분류(성장/크기/위력)마다 1장씩, 희귀 15%. 캐릭터 전용 카드는 세 장이 되도록 서로 다른 캐릭터에게
 function drawCards() {
   const rng = mulberry32(hash32(run.seed, 'cards', run.stage));
+  const used = new Set();
   return ['growth', 'scale', 'power'].map((g) => {
     const rare = CARDS.filter((c) => c.group === g && c.rare);
     const common = CARDS.filter((c) => c.group === g && !c.rare);
     const pool = rare.length && rng.chance(0.15) ? rare : common;
-    return rng.pick(pool);
+    const card = rng.pick(pool);
+    let char = null;
+    if (card.char) char = card.char;
+    else if (!card.global) {
+      const free = CHARACTERS.filter((c) => !used.has(c.id));
+      char = rng.pick(free.length ? free : CHARACTERS).id;
+    }
+    if (char) used.add(char);
+    return { card, char };
   });
 }
 

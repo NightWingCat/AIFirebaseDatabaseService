@@ -3,7 +3,7 @@
 //  · 날아가는 길에 부스터(가속) · 커지기(덩치↑ 파워↑) · 자석(주변 아이템 흡수) · 폭탄 · 별을 먹는다
 //  · 행성은 지층 셀로 되어 있어 총알이 파고들며 부수고, 박힌 자리에서 쾅! 터진다
 //  · 핵이 무너지면 슬로모션 + 섬광 + 충격파로 행성 대폭발
-import { CHAR, ALIENS, MATERIALS, skinStats, SKIN, chapterInfo, charSprite, alienVariant, CHARACTERS, CHAR_LINES } from './data.js';
+import { CHAR, ALIENS, MATERIALS, skinStats, SKIN, chapterInfo, charSprite, alienVariant, CHARACTERS, CHAR_LINES, charMods } from './data.js';
 import { hash32 } from './rng.js';
 import { drawSprite, warm } from './sprites.js';
 import { sfx } from './audio.js';
@@ -76,6 +76,8 @@ export class Game {
     this.items = stage.items.map((it, i) => ({ ...it, alive: true, phase: (i * 1.7) % TAU, pulled: false, vx: 0, vy: 0 }));
     this.meteors = stage.meteors.map((m) => ({ ...m, alive: true, r: { s: 22, m: 32, l: 46 }[m.size] }));
     this.walls = (stage.walls || []).map((w) => ({ ...w, hitAt: -1e9 }));
+    this.starTotal = stage.items.filter((i) => i.type === 'star').length;
+    this.starGot = 0;
     this.need = stage.need || 1;
     this.planetHits = 0;
     this.projectiles = [];
@@ -224,7 +226,7 @@ export class Game {
   // ── 투사체 능력치 (스킨 + 런 카드) ──────────────────
   projStats(charId) {
     const c = CHAR[charId];
-    const mods = this.loadout.mods;
+    const mods = charMods(this.loadout.mods, charId);
     const sk = this.loadout.skins[charId] || { skinId: `${charId}_normal`, level: 1 };
     const ss = skinStats(sk.skinId, sk.level);
     const scale = 1 + mods.scale + ss.scale;
@@ -239,6 +241,7 @@ export class Game {
       pierce: mods.pierce,
       skillUses: mods.skillUses,
       shockwave: mods.shockwave,
+      mods,
     };
   }
 
@@ -394,7 +397,15 @@ export class Game {
       const a = Math.random() * TAU, s = rand(4, 18);
       this.particles.push({ type: 'img', img: 'fire', add: true, x: pl.x, y: pl.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, rot: a + Math.PI / 2, size: rand(60, 140), life: rand(30, 55), max: 55, drag: 0.95 });
     }
-    for (const e of this.enemies) if (!e.dead) this._killEnemy(e);
+    // 붙어 있던 슬라임 · 외계인 · UFO 는 폭풍에 휩쓸려 사방으로 빙글빙글 날아간다
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dx = e.position.x - pl.x, dy = e.position.y - pl.y, d = len(dx, dy) || 1, s = rand(9, 16);
+      e.game.r *= 1.6; // 카메라가 멀리 빠져 있어서 크게 — 빙글빙글 날아가는 게 잘 보이게
+      e.flung = { vx: (dx / d) * s + rand(-3, 3), vy: (dy / d) * s + rand(-3, 3) - 4, vr: rand(-0.35, 0.35), born: this.time };
+      e.game.hitFlash = 1;
+      this._killEnemy(e, true);
+    }
     for (const p of this.projectiles) if (p.embedded) p.dead = true;
     this.particles = this.particles.filter((q) => q.type !== 'text'); // 큰 글씨만 남긴다
     const bonus = Math.round(1000 + 150 * this.stage.params.stage);
@@ -431,7 +442,7 @@ export class Game {
     this._killEnemy(e);
     return true;
   }
-  _killEnemy(e) {
+  _killEnemy(e, flung = false) {
     if (e.dead) return;
     e.dead = true;
     const d = e.game, P = this.stage.params;
@@ -442,6 +453,7 @@ export class Game {
     this.shotKills++;
     if (d.type === 'boss') { this.stats.bossKills++; this._shake = Math.max(this._shake, 18); }
     const { x, y } = e.position, color = d.look?.color || ALIENS[d.type].color;
+    if (flung) { this._hudDirty = true; return; } // 날아가는 모습은 _updateWorld 가 그린다
     const fx = deathFx(d);
     if (fx) this.particles.push({ type: 'sprite', def: fx.def, x, y: y + (fx.dy || 0), w: d.r * fx.w, life: fx.life, max: fx.life });
     for (let i = 0; i < (fx ? 6 : 12); i++) {
@@ -475,6 +487,15 @@ export class Game {
     const pl = this.planet, t = this.time;
     for (const e of this.enemies) {
       const d = e.game;
+      if (e.flung) {
+        const f = e.flung;
+        e.position.x += f.vx; e.position.y += f.vy; e.angle += f.vr;
+        f.vx *= 0.99; f.vy = f.vy * 0.99 + 0.04;
+        d.hitFlash = 0.3 + 0.2 * Math.sin(t / 60);
+        if (Math.random() < 0.35) this.particles.push({ type: 'circle', x: e.position.x, y: e.position.y, vx: 0, vy: 0, size: rand(3, 7), life: 18, max: 18, color: d.look?.color || '#B8F06A' });
+        if (t - f.born > 2600) e.flung = null;
+        continue;
+      }
       d.hitFlash = Math.max(0, d.hitFlash - 0.08);
       if (e.dead) continue;
       if (e.orbit) {
@@ -562,7 +583,7 @@ export class Game {
     p.skillLeft--;
     p.autoAt = this.time + AUTO_COOLDOWN;
     sfx(`skill_${p.charId}`, { pan: this._pan(p.x) });
-    const st = p.stats, mods = this.loadout.mods, pl = this.planet;
+    const st = p.stats, mods = st.mods, pl = this.planet;
     const sp = len(p.vx, p.vy) || 1, ux = p.vx / sp, uy = p.vy / sp;
     switch (p.charId) {
       case 'lobi': { // 번개 돌진 — 직진 + 드릴처럼 뚫는다
@@ -617,24 +638,7 @@ export class Game {
   //            아빠 — 처음 부딪히는 순간 쿵 (_impact 에서) · 엄마 — 행성 권역에 들어오면 핵으로 부스터
   _autoSkill(p) {
     if (this.state !== 'flying' || p.child || p.dead || p.embedded || p.skillLeft <= 0 || this.time < p.autoAt) return;
-    const pl = this.planet;
-    if (pl.gone) return;
-    const dx = pl.x - p.x, dy = pl.y - p.y, d = len(dx, dy), sp = len(p.vx, p.vy) || 1;
-    const toward = (dx * p.vx + dy * p.vy) / (d * sp);
-    switch (p.charId) {
-      case 'lobi': {
-        const hit = rayCircle(p.x, p.y, p.vx / sp, p.vy / sp, pl.x, pl.y, pl.R + p.r);
-        const ufo = this.enemies.some((e) => !e.dead && e.orbit && (() => { const ex = e.position.x - p.x, ey = e.position.y - p.y, along = (ex * p.vx + ey * p.vy) / sp; return along > 0 && along < 300 && Math.abs(ex * p.vy - ey * p.vx) / sp < p.r + e.game.r + 10; })());
-        if (hit != null && (hit < 700 || ufo) && this._clearTo(p, hit)) this.useSkill(p); // 행성이 일직선 위에 있을 때만
-        break;
-      }
-      case 'coco':
-        if (d - pl.R < 820 && toward > 0.3 && this._clearTo(p)) this.useSkill(p);
-        break;
-      case 'mama':
-        if (d < pl.R + 1300 && this._clearTo(p)) this.useSkill(p);
-        break;
-    }
+    if (p.charId !== 'papa' && this._skillCond(p.charId, p, p.r)) this.useSkill(p);
   }
 
   _updateProjectiles() {
@@ -889,6 +893,7 @@ export class Game {
         this._starChain = t - this._starAt < 900 ? this._starChain + 1 : 0;
         this._starAt = t;
         p.starPow = Math.min(0.2, p.starPow + 0.01); // 별 20개까지 파워 +20%
+        this.starGot++;
         const pts = 20 + 5 * Math.min(10, this._starChain);
         this.stats.score += pts;
         sfx('star', { vol: 0.55, rate: 1 + Math.min(0.7, this._starChain * 0.06) });
@@ -957,7 +962,11 @@ export class Game {
     this._cleared = cleared;
     this.state = 'done';
     this._emitHud();
-    this.hooks.onStageEnd?.({ cleared, shotsLeft: this.shotsLeft, ...this.stats });
+    const used = this.loadout.shots - this.shotsLeft;
+    // 별점: ★ 행성 파괴 · ★ 헛방 없이 (쏜 발 ≤ 필요 명중 수) · ★ 하늘길 별 40% 이상
+    const starRate = this.starTotal ? this.starGot / this.starTotal : 1;
+    const rating = cleared ? [true, used <= this.need, starRate >= 0.4] : [false, false, false];
+    this.hooks.onStageEnd?.({ cleared, shotsLeft: this.shotsLeft, ...this.stats, rating, used, need: this.need, starGot: this.starGot, starTotal: this.starTotal });
   }
   _emitHud() {
     const p = this.projectiles?.find((q) => !q.child && !q.dead);
@@ -979,8 +988,59 @@ export class Game {
     const ang = Math.atan2(-this.pull.y, -this.pull.x);
     const world = { sling: this.stage.sling, home: h, planet: pl, walls: this.walls };
     if (!this._pvItems || this._pvItemsAt !== this.shotsLeft) { this._pvItems = this.items.filter((i) => i.alive && (i.type === 'boost' || i.type === 'grow')); this._pvItemsAt = this.shotsLeft; }
-    const R = simulate(world, Math.cos(ang) * speed, Math.sin(ang) * speed, { r: st.r, every: 3, maxSteps: 800, surfR: (a) => this._surfR(a), items: this._pvItems });
-    this._preview = { pts: R.pts, hit: R.hit, bounces: R.bounces, blockAt: R.blockAt, box: R.box };
+    const base = { every: 3, maxSteps: 800, surfR: (a) => this._surfR(a), items: this._pvItems };
+    const id = st.char.id, mods = st.mods, minStep = Math.ceil(AUTO_MIN_AGE / BASE_DT);
+    // 자동 스킬이 터질 자리까지 → 그다음 스킬 궤적을 따로 (엔진의 _autoSkill · useSkill 과 같은 조건 · 수치)
+    const cond = st.skillUses > 0 && id !== 'papa' ? (b, i) => i >= minStep && this._skillCond(id, b, b.r) : null;
+    const R = simulate(world, Math.cos(ang) * speed, Math.sin(ang) * speed, { ...base, r: st.r, onStep: cond });
+    const pv = { pts: R.pts, hit: R.hit, bounces: [...R.bounces], blockAt: R.blockAt, box: R.box, skill: null, color: st.char.color };
+    if (R.end === 'skill') {
+      const at = R.at, sp = len(at.vx, at.vy) || 1, ux = at.vx / sp, uy = at.vy / sp;
+      const from = { x: at.x, y: at.y }, paths = [];
+      const run = (vx, vy, r, body, steps) => {
+        const q = simulate(world, vx, vy, { ...base, items: null, from, r, body, onStep: steps ? (b, i) => { if (i === steps) { b.gk = undefined; b.pk = undefined; b.cap = undefined; } return false; } : null });
+        paths.push(q); return q;
+      };
+      if (id === 'lobi') {
+        const s = Math.min(MAX_SPEED * 1.1, Math.max(sp, 24) * 1.75 * (1 + (st.skillMult - 1) * 0.3));
+        run(ux * s, uy * s, at.r, { gk: 0, pk: 0.3, cap: MAX_SPEED * 1.15 }, Math.round((1300 * (1 + mods.lobiDash)) / BASE_DT));
+      } else if (id === 'coco') {
+        const n = 3 + mods.cocoSplit, dx = pl.x - at.x, dy = pl.y - at.y, d = len(dx, dy) || 1;
+        const baseA = Math.atan2(uy * 0.5 + (dy / d) * 0.5, ux * 0.5 + (dx / d) * 0.5);
+        const fan = Math.min((40 * Math.PI) / 180, ((n - 1) * 13 * Math.PI) / 180), s = Math.max(sp, 22) * (1 + (st.skillMult - 1) * 0.2);
+        for (let k = 0; k < n; k++) { const a = baseA + (n === 1 ? 0 : (k / (n - 1) - 0.5) * fan); run(Math.cos(a) * s, Math.sin(a) * s, at.r * 0.72, null, 0); }
+      } else if (id === 'mama') {
+        const dx = pl.x - at.x, dy = pl.y - at.y, d = len(dx, dy) || 1;
+        const s = Math.min(MAX_SPEED * 1.15, Math.max(sp, 24) * 2.1 * (1 + mods.mamaBoost) * (1 + (st.skillMult - 1) * 0.2));
+        run((dx / d) * s, (dy / d) * s, at.r, { gk: 0.3, cap: MAX_SPEED * 1.15 }, Math.round(900 / BASE_DT));
+      }
+      pv.skill = { id, at: from, paths: paths.map((q) => ({ pts: q.pts, hit: q.hit, blockAt: q.blockAt, bounces: q.bounces })) };
+      pv.hit = null;
+      for (const q of paths) { pv.box = this._union(pv.box, q.box); }
+    } else if (id === 'papa' && R.hit && st.skillUses > 0) {
+      const rr = 150 * (1 + mods.papaBlast) * (1 + (st.skillMult - 1) * 0.3);
+      pv.skill = { id, at: R.hit, blast: rr, paths: [] };
+    }
+    this._preview = pv;
+  }
+  // 자동 스킬 발동 조건 (실제 비행 · 미리보기 공용). b: {x, y, vx, vy}
+  _skillCond(id, b, r) {
+    const pl = this.planet;
+    if (pl.gone) return false;
+    const dx = pl.x - b.x, dy = pl.y - b.y, d = len(dx, dy), sp = len(b.vx, b.vy) || 1;
+    const clear = (tx, ty) => !this.walls.length || pathClear(b.x, b.y, tx, ty, r * 1.15, this.walls, pl);
+    const toPl = () => clear(pl.x - (dx / d) * pl.R, pl.y - (dy / d) * pl.R);
+    switch (id) {
+      case 'lobi': {
+        const hit = rayCircle(b.x, b.y, b.vx / sp, b.vy / sp, pl.x, pl.y, pl.R + r);
+        if (hit == null) return false;
+        const ufo = this.enemies.some((e) => !e.dead && e.orbit && (() => { const ex = e.position.x - b.x, ey = e.position.y - b.y, along = (ex * b.vx + ey * b.vy) / sp; return along > 0 && along < 300 && Math.abs(ex * b.vy - ey * b.vx) / sp < r + e.game.r + 10; })());
+        return (hit < 700 || ufo) && clear(b.x + (b.vx / sp) * hit, b.y + (b.vy / sp) * hit);
+      }
+      case 'coco': return d - pl.R < 820 && (dx * b.vx + dy * b.vy) / (d * sp) > 0.3 && toPl();
+      case 'mama': return d < pl.R + 1300 && toPl();
+    }
+    return false;
   }
 
   // ── 카메라 ───────────────────────────────────────
@@ -1143,7 +1203,7 @@ export class Game {
 
     // 목표 행성 + 수비대
     if (!pl.gone) { drawPlanetBack(ctx, pl, t, this.deco); this.pgfx.draw(ctx); drawPlanetCore(ctx, pl, t); }
-    for (const e of this.enemies) if (!e.dead) this._drawEnemy(ctx, e, t);
+    for (const e of this.enemies) if (!e.dead || e.flung) this._drawEnemy(ctx, e, t);
     if (!pl.gone) drawPlanetFront(ctx, pl);
     if (this.walls.length) drawWalls(ctx, this.walls, pl, t, S);
     // 하늘길
@@ -1193,7 +1253,7 @@ export class Game {
       ctx.fillStyle = d.look?.color || ALIENS[d.type].color;
       ctx.beginPath(); ctx.arc(x, y, d.r, 0, TAU); ctx.fill();
     }
-    drawHpBar(ctx, d, x, y, d.r);
+    if (!e.flung) drawHpBar(ctx, d, x, y, d.r);
   }
 
   _drawProjectile(ctx, p, t) {
@@ -1317,34 +1377,66 @@ export class Game {
 
   // 점선 궤적 (화면에서 늘 같은 크기) + 착탄 지점 조준경
   _drawTrajectory(ctx, S) {
-    const { pts, hit, bounces, blockAt } = this._preview;
-    const n = pts.length / 2;
+    const P = this._preview, t = this.time;
     ctx.save();
-    ctx.fillStyle = '#FFFFFF';
-    for (let i = 0; i < n; i++) {
-      const u = i / Math.max(1, n);
-      ctx.globalAlpha = 0.9 - 0.5 * u;
-      ctx.beginPath(); ctx.arc(pts[i * 2], pts[i * 2 + 1], (4.2 - 1.6 * u) / S, 0, TAU); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    for (const b of bounces || []) {
-      const r = 16 / S;
-      ctx.strokeStyle = '#7FF5D8'; ctx.lineWidth = 4 / S;
-      ctx.beginPath(); ctx.arc(b.x, b.y, r * (1 + 0.15 * Math.sin(this.time / 100)), 0, TAU); ctx.stroke();
-    }
-    if (blockAt) {
-      const r = 18 / S;
-      ctx.strokeStyle = '#FF4A6A'; ctx.lineWidth = 6 / S; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(blockAt.x - r, blockAt.y - r); ctx.lineTo(blockAt.x + r, blockAt.y + r); ctx.moveTo(blockAt.x + r, blockAt.y - r); ctx.lineTo(blockAt.x - r, blockAt.y + r); ctx.stroke();
-    }
-    if (hit) {
-      const r = 26 / S, t = this.time;
+    ctx.lineCap = 'round';
+    const dots = (pts, color, a0, size) => {
+      const n = pts.length / 2;
+      ctx.fillStyle = color;
+      for (let i = 0; i < n; i++) {
+        const u = i / Math.max(1, n);
+        ctx.globalAlpha = a0 * (1 - 0.5 * u);
+        ctx.beginPath(); ctx.arc(pts[i * 2], pts[i * 2 + 1], (size - 1.6 * u) / S, 0, TAU); ctx.fill();
+      }
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#FF4A4A'; ctx.lineWidth = 4 / S;
-      ctx.beginPath(); ctx.arc(hit.x, hit.y, r * (1 + 0.12 * Math.sin(t / 120)), 0, TAU); ctx.stroke();
-      ctx.beginPath();
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(hit.x + dx * r * 0.5, hit.y + dy * r * 0.5); ctx.lineTo(hit.x + dx * r * 1.5, hit.y + dy * r * 1.5); }
-      ctx.stroke();
+    };
+    const marks = (q, alpha) => {
+      ctx.globalAlpha = alpha;
+      for (const b of q.bounces || []) {
+        ctx.strokeStyle = '#7FF5D8'; ctx.lineWidth = 4 / S;
+        ctx.beginPath(); ctx.arc(b.x, b.y, (16 / S) * (1 + 0.15 * Math.sin(t / 100)), 0, TAU); ctx.stroke();
+      }
+      if (q.blockAt) {
+        const r = 18 / S, k = q.blockAt;
+        ctx.strokeStyle = '#FF4A6A'; ctx.lineWidth = 6 / S;
+        ctx.beginPath(); ctx.moveTo(k.x - r, k.y - r); ctx.lineTo(k.x + r, k.y + r); ctx.moveTo(k.x + r, k.y - r); ctx.lineTo(k.x - r, k.y + r); ctx.stroke();
+      }
+      if (q.hit) {
+        const r = 26 / S, h = q.hit;
+        ctx.strokeStyle = '#FF4A4A'; ctx.lineWidth = 4 / S;
+        ctx.beginPath(); ctx.arc(h.x, h.y, r * (1 + 0.12 * Math.sin(t / 120)), 0, TAU); ctx.stroke();
+        ctx.beginPath();
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(h.x + dx * r * 0.5, h.y + dy * r * 0.5); ctx.lineTo(h.x + dx * r * 1.5, h.y + dy * r * 1.5); }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    };
+    dots(P.pts, '#FFFFFF', 0.9, 4.2);
+    marks(P, 1);
+    // 스킬 예상: 반투명 캐릭터 색 궤적 + 발동 지점 표시
+    const sk = P.skill;
+    if (sk) {
+      for (const q of sk.paths) { dots(q.pts, P.color, 0.6, 3.6); marks(q, 0.6); }
+      const pulse = 1 + 0.12 * Math.sin(t / 110);
+      if (sk.blast) {
+        const g = ctx.createRadialGradient(sk.at.x, sk.at.y, 0, sk.at.x, sk.at.y, sk.blast);
+        g.addColorStop(0, 'rgba(255,154,61,.35)'); g.addColorStop(1, 'rgba(255,154,61,.08)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sk.at.x, sk.at.y, sk.blast, 0, TAU); ctx.fill();
+        ctx.setLineDash([14 / S, 10 / S]); ctx.strokeStyle = 'rgba(255,154,61,.85)'; ctx.lineWidth = 3 / S;
+        ctx.beginPath(); ctx.arc(sk.at.x, sk.at.y, sk.blast * pulse * 0.97, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      } else {
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = P.color; ctx.lineWidth = 5 / S;
+        ctx.beginPath(); ctx.arc(sk.at.x, sk.at.y, (22 / S) * pulse, 0, TAU); ctx.stroke();
+        ctx.globalAlpha = 0.35; ctx.fillStyle = P.color;
+        ctx.beginPath(); ctx.arc(sk.at.x, sk.at.y, (22 / S) * pulse, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      const label = { lobi: '⚡ 번개 돌진', coco: '🎀 분열', papa: '💥 쿵!', mama: '🚀 부스터' }[sk.id];
+      const fs = 15 / S, ly = sk.at.y - (sk.blast ? sk.blast + 14 / S : 36 / S);
+      ctx.font = `900 ${fs}px Nunito, "Noto Sans KR", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4 / S; ctx.strokeStyle = 'rgba(20,14,40,.85)'; ctx.strokeText(label, sk.at.x, ly);
+      ctx.fillStyle = '#FFFFFF'; ctx.fillText(label, sk.at.x, ly);
     }
     ctx.restore();
   }

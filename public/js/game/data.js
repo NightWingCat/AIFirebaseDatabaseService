@@ -147,27 +147,44 @@ export function skinStats(skinId, level = 1) {
 
 // ── 로그라이크 강화 카드 ─────────────────────────────
 // group: growth(캐릭터 성장) · scale(크기) · power(위력)
+// 로그라이크 카드 — '추가 장전'만 모두에게, 나머지는 카드에 붙은 캐릭터 한 명만 강화 (예: 거대화 : 코코)
+//  한 명만 강해지는 대신 수치는 예전(모두 강화)의 약 2배
 export const CARDS = [
-  { id: 'extra_shot',   group: 'growth', name: '추가 장전',      desc: '스테이지마다 발사 +1',           icon: '🎯', apply: (m) => { m.extraShots += 1; } },
-  { id: 'skill_power',  group: 'growth', name: '스킬 숙련',      desc: '스킬 위력 +25%',                 icon: '✨', apply: (m) => { m.skill += 0.25; } },
-  { id: 'pierce',       group: 'growth', name: '관통탄',         desc: '모든 캐릭터 관통 +1',            icon: '🗡️', apply: (m) => { m.pierce += 1; } },
-  { id: 'sling_power',  group: 'growth', name: '강한 고무줄',    desc: '발사 속도 +10%',                 icon: '🪃', apply: (m) => { m.speed += 0.10; } },
-  { id: 'double_skill', group: 'growth', name: '연속 스킬',      desc: '스킬이 한 번 더 자동 발동',      icon: '🔁', rare: true, apply: (m) => { m.skillUses += 1; } },
-  { id: 'coco_split',   group: 'growth', name: '코코: 더 많이!',  desc: '코코 분열 +2발',                 icon: '🎀', char: 'coco', apply: (m) => { m.cocoSplit += 2; } },
-  { id: 'papa_blast',   group: 'growth', name: '아빠: 더 크게 쿵!', desc: '아빠 폭발 반경 +30%',           icon: '💥', char: 'papa', apply: (m) => { m.papaBlast += 0.3; } },
-  { id: 'lobi_dash',    group: 'growth', name: '로비: 끝까지 돌진', desc: '로비 돌진 시간 +50%',           icon: '⚡', char: 'lobi', apply: (m) => { m.lobiDash += 0.5; } },
-  { id: 'mama_boost',   group: 'growth', name: '엄마: 풀 부스터', desc: '엄마 부스터 +30%',              icon: '🚀', char: 'mama', apply: (m) => { m.mamaBoost += 0.3; } },
-  { id: 'scale_up',     group: 'scale',  name: '몸집 키우기',    desc: '캐릭터 크기 +15%',               icon: '🎈', apply: (m) => { m.scale += 0.15; } },
-  { id: 'giant',        group: 'scale',  name: '거대화',         desc: '캐릭터 크기 +30%',               icon: '🦖', rare: true, apply: (m) => { m.scale += 0.30; } },
-  { id: 'power_up',     group: 'power',  name: '힘 세지기',      desc: '공격력 +20%',                    icon: '💪', apply: (m) => { m.atk += 0.20; } },
-  { id: 'crit_chance',  group: 'power',  name: '급소 노리기',    desc: '치명타 확률 +6%',                icon: '🎯', apply: (m) => { m.crit += 0.06; } },
-  { id: 'crit_mult',    group: 'power',  name: '치명적인 한 방', desc: '치명타 배율 +0.4',               icon: '☄️', apply: (m) => { m.critMult += 0.4; } },
-  { id: 'shockwave',    group: 'power',  name: '충격파',         desc: '착탄할 때 작은 충격파',          icon: '🌊', rare: true, apply: (m) => { m.shockwave += 1; } },
+  { id: 'extra_shot',   group: 'growth', name: '추가 장전',      desc: '스테이지마다 발사 +1',   icon: '🎯', global: true, apply: (m) => { m.extraShots += 1; } },
+  { id: 'skill_power',  group: 'growth', name: '스킬 숙련',      desc: '스킬 위력 +50%',         icon: '✨', apply: (m) => { m.skill += 0.5; } },
+  { id: 'pierce',       group: 'growth', name: '관통탄',         desc: '관통 +1',                icon: '🗡️', apply: (m) => { m.pierce += 1; } },
+  { id: 'sling_power',  group: 'growth', name: '강한 고무줄',    desc: '발사 속도 +15%',         icon: '🪃', apply: (m) => { m.speed += 0.15; } },
+  { id: 'double_skill', group: 'growth', name: '연속 스킬',      desc: '스킬이 한 번 더 자동 발동', icon: '🔁', rare: true, apply: (m) => { m.skillUses += 1; } },
+  { id: 'coco_split',   group: 'growth', name: '더 많이!',       desc: '분열 +2발',              icon: '🎀', char: 'coco', apply: (m) => { m.cocoSplit += 2; } },
+  { id: 'papa_blast',   group: 'growth', name: '더 크게 쿵!',    desc: '폭발 반경 +30%',         icon: '💥', char: 'papa', apply: (m) => { m.papaBlast += 0.3; } },
+  { id: 'lobi_dash',    group: 'growth', name: '끝까지 돌진',    desc: '돌진 시간 +50%',         icon: '⚡', char: 'lobi', apply: (m) => { m.lobiDash += 0.5; } },
+  { id: 'mama_boost',   group: 'growth', name: '풀 부스터',      desc: '부스터 +30%',            icon: '🚀', char: 'mama', apply: (m) => { m.mamaBoost += 0.3; } },
+  { id: 'scale_up',     group: 'scale',  name: '몸집 키우기',    desc: '크기 +25%',              icon: '🎈', apply: (m) => { m.scale += 0.25; } },
+  { id: 'giant',        group: 'scale',  name: '거대화',         desc: '크기 +45%',              icon: '🦖', rare: true, apply: (m) => { m.scale += 0.45; } },
+  { id: 'power_up',     group: 'power',  name: '힘 세지기',      desc: '공격력 +40%',            icon: '💪', apply: (m) => { m.atk += 0.40; } },
+  { id: 'crit_chance',  group: 'power',  name: '급소 노리기',    desc: '치명타 확률 +12%',       icon: '🎯', apply: (m) => { m.crit += 0.12; } },
+  { id: 'crit_mult',    group: 'power',  name: '치명적인 한 방', desc: '치명타 배율 +0.7',       icon: '☄️', apply: (m) => { m.critMult += 0.7; } },
+  { id: 'shockwave',    group: 'power',  name: '충격파',         desc: '착탄할 때 작은 충격파',  icon: '🌊', rare: true, apply: (m) => { m.shockwave += 1; } },
 ];
 export const CARD = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 
+const zeroMods = () => ({ extraShots: 0, skill: 0, pierce: 0, speed: 0, skillUses: 0, cocoSplit: 0, papaBlast: 0, lobiDash: 0, mamaBoost: 0, scale: 0, atk: 0, crit: 0, critMult: 0, shockwave: 0 });
+// mods.per[charId] 에 캐릭터별 강화가 쌓인다
 export function freshMods() {
-  return { extraShots: 0, skill: 0, pierce: 0, speed: 0, skillUses: 1, cocoSplit: 0, papaBlast: 0, lobiDash: 0, mamaBoost: 0, scale: 0, atk: 0, crit: 0, critMult: 0, shockwave: 0 };
+  return { ...zeroMods(), skillUses: 1, per: {} };
+}
+// 카드 적용: 모두용 카드면 공용 mods, 아니면 그 캐릭터 몫에
+export function applyCard(mods, cardId, charId) {
+  const c = CARD[cardId];
+  if (c.global || !charId) { c.apply(mods); return; }
+  mods.per ||= {};
+  c.apply((mods.per[charId] ||= zeroMods()));
+}
+// 공용 + 캐릭터 몫을 합친 강화 수치
+export function charMods(mods, charId) {
+  const m = { ...zeroMods() }, per = mods.per?.[charId];
+  for (const k of Object.keys(m)) m[k] = (mods[k] || 0) + (per?.[k] || 0);
+  return m;
 }
 
 // ── 훈장/업적 ────────────────────────────────────

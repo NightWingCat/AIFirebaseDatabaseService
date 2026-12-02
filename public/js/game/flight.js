@@ -88,21 +88,25 @@ export function boostKick(o, pl, walls, r) {
 export const outOfBounds = (b, pl) => b.x < -1600 || b.x > pl.x + pl.R + 1400 || b.y > 1400 || b.y < pl.y - 3000;
 
 // 발사 시뮬레이션. world: { sling, home, planet: {x, y, R}, walls }
-// o: { r, every(점 기록 간격, 0 = 안 남김), maxSteps, surfR(a) 깎인 행성 표면, items(부스터 · 커지기 효과를 반영) }
+// o: { r, every(점 기록 간격, 0 = 안 남김), maxSteps, surfR(a) 깎인 행성 표면, items(부스터 · 커지기 효과를 반영),
+//      from {x, y}(시작점, 없으면 새총), onStep(b, i) → true 면 그 자리에서 멈춤(end 'skill'),
+//      b.gk / b.pk / b.cap 을 onStep 에서 바꾸면 중력 · 최고 속도를 덮어쓴다 (스킬 미리보기용) }
 export function simulate(world, vx, vy, o = {}) {
   let r = o.r ?? 24;
   const r0 = r, its = o.items ? o.items.filter((q) => q.type === 'boost' || q.type === 'grow') : null, picked = [];
   let boostLeft = 0;
   const every = o.every ?? 3, maxSteps = o.maxSteps ?? 800;
   const pl = world.planet, h = world.home, walls = world.walls || [];
-  const b = { x: world.sling.x, y: world.sling.y, vx, vy };
+  const st0 = o.from || world.sling;
+  const b = { x: st0.x, y: st0.y, vx, vy, r: 0 };
+  if (o.body) Object.assign(b, o.body);
   const pts = [], bounces = [];
   let hit = null, end = 'out', blockAt = null;
   let minX = b.x, maxX = b.x, minY = b.y, maxY = b.y;
   outer: for (let i = 1; i <= maxSteps; i++) {
-    applyGravity(b, pl, boostLeft > 0 ? 0.3 : 1);
+    applyGravity(b, pl, b.gk ?? (boostLeft > 0 ? 0.3 : 1), b.pk ?? 1);
     if (boostLeft > 0) boostLeft--;
-    const sp = Math.hypot(b.vx, b.vy), cap = MAX_SPEED * (boostLeft > 0 ? 1.15 : 1);
+    const sp = Math.hypot(b.vx, b.vy), cap = b.cap ?? MAX_SPEED * (boostLeft > 0 ? 1.15 : 1);
     if (sp > cap) { b.vx *= cap / sp; b.vy *= cap / sp; }
     const n = clamp(Math.ceil(Math.min(sp, cap) / 7), 1, 14);
     for (let k = 0; k < n; k++) {
@@ -125,10 +129,12 @@ export function simulate(world, vx, vy, o = {}) {
     }
     minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x); minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y);
     if (every && i % every === 0) pts.push(b.x, b.y);
+    b.r = r;
+    if (o.onStep && o.onStep(b, i)) { end = 'skill'; break; }
     if (i > 12 && Math.hypot(b.x - h.cx, b.y - h.cy) < h.r + r * 0.6) { end = 'ground'; break; }
     if (outOfBounds(b, pl)) break;
   }
   if (every) pts.push(b.x, b.y);
   minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x); minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y);
-  return { pts, hit, bounces, end, blockAt, picked, apex: minY, box: [minX, minY, maxX, maxY] };
+  return { pts, hit, bounces, end, blockAt, picked, apex: minY, box: [minX, minY, maxX, maxY], at: { x: b.x, y: b.y, vx: b.vx, vy: b.vy, r } };
 }
