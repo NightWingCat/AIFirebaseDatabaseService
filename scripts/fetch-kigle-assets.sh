@@ -83,7 +83,23 @@ cp "$B29/bgm_intro.mp3"       "$OUT/bgm/result.mp3"
 # 효과음: <이름> <원본>
 E29="$P29/sound/Eff"; E20="$P20/sound/Eff"
 sfx() { cp "$2" "$OUT/sfx/$1.mp3"; }
-sfx pull        "$E29/eff_rope_pull.mp3"
+# 앞쪽 무음을 잘라 내고 복사 (터지는 소리가 화면보다 늦게 들리지 않게) — ffmpeg 없으면 그냥 복사
+sfxt() {
+  if command -v ffmpeg >/dev/null; then
+    ffmpeg -loglevel error -y -i "$2" -af "silenceremove=start_periods=1:start_threshold=-48dB,afade=t=in:d=0.004" -codec:a libmp3lame -q:a 3 "$OUT/sfx/$1.mp3"
+  else cp "$2" "$OUT/sfx/$1.mp3"; fi
+}
+E34="$K/34_코코비_챔피언/sound/Eff"; E12="$K/12_코코비_소방관/sound/Eff"; E24="$K/24_코코비_런/sound/Eff"
+E35="$K/35_코코비_캠핑/sound/Eff"; E47="$K/47_코코비_신체/sound/Eff"
+# 새총: 활시위 당김 · 고무줄 삐걱 · 놓는 순간 탁
+sfxt pull       "$E34/eff_bow_pull_01.mp3"
+sfxt creak      "$E12/eff_rope_stretch.mp3"
+sfxt snap       "$E34/eff_bow_shoot_01.mp3"
+# 터지는 소리: 세기별 단계 (작음 · 중간 · 큼 · 행성)
+sfxt imp_s      "$E47/eff_dust_boom_02.mp3"
+sfxt imp_m      "$E24/eff_boom_04.mp3"
+sfxt imp_l      "$E24/eff_boom_01.mp3"
+sfxt boom_xl    "$E35/eff_boss_boom.mp3"
 sfx launch      "$E29/eff_spring_01.mp3"
 sfx whoosh      "$E29/eff_bomb_whoosh.mp3"
 sfx land        "$E20/eff_cocobi_landing.mp3"

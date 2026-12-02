@@ -12,6 +12,7 @@ const SFX_VOL = {
   upgrade: 0.7, crit: 0.55, intro: 0.55,
   star: 0.45, magnet: 0.7, magnet_pull: 0.55, boost: 0.75, grow: 0.7, bomb_get: 0.7, meteor_boom: 0.6,
   planet_hit: 0.8, planet_crack: 0.5, planet_boom: 0.95, magma_boom: 0.85, zoom: 0.5, space_wind: 0.5,
+  creak: 0.5, snap: 0.6, imp_s: 0.55, imp_m: 0.7, imp_l: 0.8, boom_xl: 0.9,
 };
 const COOLDOWN = 70;      // 같은 효과음 최소 간격(ms)
 const MAX_VOICES = 10;
@@ -90,6 +91,129 @@ export function sfx(name, opts = {}) {
   voices++;
   src.onended = () => { voices--; };
   src.start();
+}
+
+// ── 합성음 (파일 없이 WebAudio 로) ─────────────────────
+let noiseBuf = null;
+function noise() {
+  if (noiseBuf) return noiseBuf;
+  noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return noiseBuf;
+}
+const live = () => settings.sfx && ac && ac.state === 'running';
+function panNode(pan) {
+  if (pan == null || !ac.createStereoPanner) return sfxBus;
+  const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(sfxBus); return p;
+}
+
+// 쿵 — 낮은 사인 스윕 + 먹먹한 잡음. level 0~1 에 따라 길이 · 깊이 · 크기가 달라진다 (강약)
+function thump(level, pan) {
+  const t = ac.currentTime, out = panNode(pan), L = Math.max(0, Math.min(1, level));
+  const dur = 0.16 + 0.55 * L;
+  const o = ac.createOscillator(), og = ac.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(120 - 45 * L, t);
+  o.frequency.exponentialRampToValueAtTime(34, t + dur);
+  og.gain.setValueAtTime(0.0001, t);
+  og.gain.exponentialRampToValueAtTime(0.12 + 0.38 * L, t + 0.008);
+  og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(og); og.connect(out); o.start(t); o.stop(t + dur + 0.05);
+  const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = noise(); f.type = 'lowpass';
+  f.frequency.setValueAtTime(500 + 1600 * L, t); f.frequency.exponentialRampToValueAtTime(120, t + dur * 1.2);
+  ng.gain.setValueAtTime(0.0001, t);
+  ng.gain.exponentialRampToValueAtTime(0.05 + 0.16 * L, t + 0.01);
+  ng.gain.exponentialRampToValueAtTime(0.0001, t + dur * 1.2);
+  n.connect(f); f.connect(ng); ng.connect(out); n.start(t, Math.random()); n.stop(t + dur * 1.2 + 0.05);
+}
+// 행성이 무너진 뒤 길게 깔리는 우르릉
+function rumble(level, sec = 2.4) {
+  const t = ac.currentTime, n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  n.buffer = noise(); n.loop = true; f.type = 'lowpass'; f.frequency.value = 140; f.Q.value = 0.7;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.22 * level, t + 0.06);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+  n.connect(f); f.connect(g); g.connect(sfxBus); n.start(t); n.stop(t + sec + 0.1);
+}
+
+// 터지는 소리 — 세기(level 0~1)에 맞춰 샘플 단계를 고르고 볼륨 · 음높이 · 쿵 을 함께 조절
+//   ~0.35 작게 퍽 · ~0.7 펑 · 그 이상 쾅 · xl 은 행성 붕괴
+export function impact(level, { pan = null, xl = false } = {}) {
+  if (!live()) return;
+  const L = Math.max(0, Math.min(1, level));
+  const name = xl ? 'boom_xl' : L < 0.35 ? 'imp_s' : L < 0.7 ? 'imp_m' : 'imp_l';
+  sfx(name, { vol: xl ? 1 : 0.45 + 0.55 * L, rate: (xl ? 0.95 : 1.12 - 0.22 * L) * (0.96 + Math.random() * 0.08), pan });
+  thump(xl ? 1 : L, pan);
+  if (xl) rumble(1, 3.2); else if (L > 0.8) rumble(0.45, 1.2);
+}
+
+// ── 새총 고무줄: 당기는 동안 팽팽해지는 소리 ──────────────
+//   k = 당김 비율 0~1. 움직일 때만 삐걱(톱니파 → 좁은 대역), 높이는 당길수록 올라간다.
+//   일정 간격(20%)마다 고무줄 삐걱 샘플을 점점 높게.
+let band = null;
+export function stretch(k) {
+  if (!live()) return;
+  const t = ac.currentTime;
+  if (!band) {
+    const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = 9;
+    f.type = 'bandpass'; f.Q.value = 6;
+    g.gain.value = 0;
+    o.connect(f); o2.connect(f); f.connect(g); g.connect(sfxBus);
+    o.start(); o2.start();
+    band = { o, o2, f, g, k, step: Math.floor(k * 5), at: performance.now() };
+  }
+  const dk = Math.abs(k - band.k), dt = Math.max(16, performance.now() - band.at);
+  const speed = Math.min(1, (dk / dt) * 60); // 손이 빨리 움직일수록 크게
+  const fr = 55 + 120 * k;
+  band.o.frequency.setTargetAtTime(fr, t, 0.03); band.o2.frequency.setTargetAtTime(fr * 1.5, t, 0.03);
+  band.f.frequency.setTargetAtTime(500 + 1400 * k, t, 0.03);
+  band.g.gain.setTargetAtTime(k > 0.05 ? (0.004 + 0.035 * speed) * (0.4 + 0.6 * k) : 0, t, 0.04);
+  const step = Math.floor(k * 5);
+  if (step > band.step && step > 0) sfx('creak', { vol: 0.3 + 0.5 * k, rate: 0.85 + 0.45 * k });
+  band.step = step; band.k = k; band.at = performance.now();
+}
+export function stretchEnd() {
+  if (!band || !ac) { band = null; return; }
+  const b = band, t = ac.currentTime;
+  band = null;
+  b.g.gain.setTargetAtTime(0, t, 0.02);
+  b.o.stop(t + 0.15); b.o2.stop(t + 0.15);
+}
+
+// ── 비행 바람 소리: 빠를수록 · 떨어지며 가속할수록 미세하게 ──
+//   speed01 = 속도 비율, fall01 = 내려오며 빨라지는 정도. 갱신이 끊기면(멈춤 · 착탄) 스르륵 꺼진다.
+let wind = null, windTimer = 0;
+export function flightWind(speed01, fall01 = 0) {
+  if (!live()) { if (wind) windOff(); return; }
+  const t = ac.currentTime, s = Math.max(0, Math.min(1, speed01)), q = Math.max(0, Math.min(1, fall01));
+  if (!wind) {
+    const n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    const f2 = ac.createBiquadFilter(), g2 = ac.createGain();
+    n.buffer = noise(); n.loop = true;
+    f.type = 'bandpass'; f.Q.value = 0.9; g.gain.value = 0;
+    f2.type = 'bandpass'; f2.Q.value = 14; g2.gain.value = 0; // 떨어질 때의 휘익 — 좁은 대역
+    n.connect(f); f.connect(g); g.connect(sfxBus);
+    n.connect(f2); f2.connect(g2); g2.connect(sfxBus);
+    n.start();
+    wind = { n, f, g, f2, g2 };
+  }
+  wind.f.frequency.setTargetAtTime(260 + 900 * s, t, 0.08);
+  wind.g.gain.setTargetAtTime(0.012 + 0.07 * s * s, t, 0.08);
+  wind.f2.frequency.setTargetAtTime(700 + 1300 * s, t, 0.1);
+  wind.g2.gain.setTargetAtTime(0.05 * q * s, t, 0.12);
+  clearTimeout(windTimer);
+  windTimer = setTimeout(windOff, 160);
+}
+export function windOff() {
+  clearTimeout(windTimer);
+  if (!wind || !ac) { wind = null; return; }
+  const w = wind, t = ac.currentTime;
+  wind = null;
+  w.g.gain.setTargetAtTime(0, t, 0.12); w.g2.gain.setTargetAtTime(0, t, 0.08);
+  w.n.stop(t + 0.8);
 }
 
 // BGM: menu · ch1~ch5 · boss · result

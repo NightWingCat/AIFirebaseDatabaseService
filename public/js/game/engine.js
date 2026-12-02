@@ -6,7 +6,7 @@
 import { CHAR, ALIENS, MATERIALS, skinStats, SKIN, chapterInfo, charSprite, alienVariant, CHARACTERS, CHAR_LINES, charMods, skinFx } from './data.js';
 import { hash32 } from './rng.js';
 import { drawSprite, warm } from './sprites.js';
-import { sfx } from './audio.js';
+import { sfx, impact, stretch, stretchEnd, flightWind } from './audio.js';
 import {
   BASE_DT, ROBOT_IDLE, ROBOT_HAPPY, squash, drawBubble, alienDefs, deathFx, drawAlienSprite, drawHpBar, drawDino, drawCocobiFit, roundRect,
 } from './draw.js';
@@ -182,6 +182,31 @@ export class Game {
     this._emitHud();
   }
 
+  // 교체(⟳): 새총에 올라탄 캐릭터가 폴짝 내려 줄 맨 뒤로 가고, 줄이 한 칸씩 밀려 다음 타자가 올라탄다
+  cycleQueue() {
+    if (this.state !== 'aiming' || this.loading() || !this.actors || this.actors.length < 2) return false;
+    const old = this.actors.shift();
+    this.actors.push(old);
+    this.pull = null; this._preview = null; this.bubble = null;
+    stretchEnd();
+    this.charId = this.actors[0].id;
+    this._layoutLineup();
+    // 내려가는 쪽이 먼저 뛰어내리고, 조금 뒤 새 타자가 올라온다
+    if (old.path.length) { old.path[0].t0 = this.time; old.path[0].h = 80; }
+    const nf = this.actors[0];
+    if (nf.path.length) nf.path[0].t0 = this.time + 260;
+    this._recycleAt = this.time;
+    sfx('select', { vol: 0.6, rate: 0.9, pan: -0.6 });
+    this._emitHud();
+    return true;
+  }
+  // 교체 버튼 자리 (새총 왼쪽 아래 땅 위) — 화면에서 늘 비슷한 크기
+  _recycleBtn() {
+    if (this.state !== 'aiming' || !this.actors || this.actors.length < 2 || this.pull) return null;
+    const sl = this.stage.sling, x = sl.x - 46, r = 25 * clamp(1 / this.cam.z, 0.85, 2.4);
+    return { x, y: this._groundAt(x) + r + 8, r };
+  }
+
   // ── 대기열: 남은 발사 = 새총 왼쪽에 줄 선 머리들 ─────────────
   _initLineup(n, first) {
     const ids = CHARACTERS.map((c) => c.id);
@@ -300,10 +325,22 @@ export class Game {
     this._pacc = (this._pacc || 0) + ts;
     while (this._pacc >= 1) { this._pacc -= 1; this._updateProjectiles(); }
     this._updateParticles();
+    this._flightSound();
     this._updateLineup();
     this._updateState();
     this._updateCamera();
     if (this._hudDirty) { this._hudDirty = false; this._emitHud(); }
+  }
+  // 날아가는 동안 바람 소리 — 빠를수록 · 내려오며 가속할수록 (끊기면 audio 쪽에서 저절로 꺼짐)
+  _flightSound() {
+    if (this.state !== 'flying') return;
+    const p = this._lead();
+    if (!p) return;
+    const sp = len(p.vx, p.vy), prev = this._windSp ?? sp;
+    this._windSp = sp;
+    const accel = clamp((sp - prev) * 4, 0, 1); // 틱마다 빨라지는 정도
+    this._windFall = (this._windFall || 0) * 0.9 + (p.vy > 0 ? accel : 0) * 0.1;
+    flightWind(clamp((sp - 4) / 36, 0, 1), clamp(this._windFall * 3, 0, 1));
   }
   _later(ms, fn) { this.events.push({ at: this.time + ms, fn }); }
 
@@ -396,7 +433,7 @@ export class Game {
       this.particles.push({ type: 'circle', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, size: rand(4, 9), life: 30, max: 30, color: i % 2 ? color : '#FFFFFF', drag: 0.95 });
     }
     this._shake = Math.max(this._shake, Math.min(24, R / 8));
-    sfx(big ? 'skill_papa' : 'meteor_boom', { vol: 0.8, rate: rand(0.9, 1.1), pan: this._pan(x) });
+    impact(clamp(R / 320, 0.3, 0.75) + (big ? 0.25 : 0), { pan: this._pan(x) }); // 반경이 클수록 깊게
     void p;
   }
 
@@ -413,7 +450,7 @@ export class Game {
     if (!last) this._interlude = { pl, t0: this.time, focusAt: 0 };
     this._flash = last ? 1 : 0.6;
     this._shake = last ? 40 : 26;
-    sfx('planet_boom', { vol: 1 }); sfx('magma_boom', { vol: 0.9 });
+    impact(1, { xl: true, pan: this._pan(pl.x) }); // 쾅 + 길게 우르릉
     // 남은 지층은 전부 파편이 되어 사방으로
     // 파편은 최대 ~70조각만 (셀마다 하나씩 그리면 수백 장이라 폭발 순간 버벅인다) — 대신 조금 크게
     let live = 0;
@@ -508,8 +545,8 @@ export class Game {
     this.particles.push({ type: 'ring', x, y, r: 6, maxR: d.r * 2.4, life: 22, max: 22, color });
     const pan = this._pan(x);
     if (d.type === 'slime') sfx('slime_pop', { pan });
-    else if (d.type === 'drone') sfx('ufo_crash', { pan });
-    else if (d.type === 'boss') sfx('boss_die');
+    else if (d.type === 'drone') { sfx('ufo_crash', { pan, vol: 0.7 }); impact(0.3, { pan }); }
+    else if (d.type === 'boss') { sfx('boss_die', { vol: 0.7 }); impact(0.9, { pan }); }
     else sfx(`alien_die${1 + (this.stats.kills % 3)}`, { pan });
     if (this.state !== 'clearing') this._text(x, y - 16, `+${pts}`, '#FFE45C', d.type === 'boss' ? 30 : 20);
     this._hudDirty = true;
@@ -522,7 +559,7 @@ export class Game {
       this.particles.push({ type: 'img', img: `chunk_${k}`, x: m.x, y: m.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, rot: rand(0, 6), vr: rand(-0.3, 0.3), size: m.r * rand(0.5, 0.9), life: 50, max: 50, drag: 0.97 });
     }
     this._puff(m.x, m.y, '#A8775A', 6);
-    sfx('meteor_boom', { vol: 0.6, rate: rand(1, 1.3), pan: this._pan(m.x) });
+    impact(0.22, { pan: this._pan(m.x) });
     this.stats.score += 30;
     this._text(m.x, m.y - 10, '+30', '#FFFFFF', 16);
   }
@@ -600,8 +637,9 @@ export class Game {
     this.bubble = null;
     this.shotKills = 0;
     this._preview = null;
-    sfx('launch', { vol: 0.6 + 0.4 * f }); sfx('whoosh', { vol: f });
-    if (f > 0.6) sfx('space_wind', { vol: 0.5 });
+    // 고무줄이 탁! 풀리며 튕겨 나간다 (세게 당길수록 크게) — 바람 소리는 날아가는 동안 flightWind 가 이어 간다
+    stretchEnd();
+    sfx('snap', { vol: 0.45 + 0.55 * f, rate: 1.1 - 0.2 * f }); sfx('launch', { vol: 0.35 + 0.45 * f }); sfx('whoosh', { vol: 0.3 + 0.4 * f });
     this._shake = 6 * f;
     this.state = 'flying';
     this.stateTime = 0;
@@ -876,7 +914,8 @@ export class Game {
     let E = sp * 3 * this._power(p) * (dash ? 1.8 : 1);
     if (p.crit) E *= p.stats.critMult;
     if (first) {
-      sfx('planet_hit', { vol: clamp(0.5 + sp / 60, 0, 1), rate: 1.15 - Math.min(0.35, (p.grow - 1) * 0.2), pan: this._pan(p.x) });
+      // 세기: 속도 · 커지기 · 돌진 · 치명타에 따라 퍽 → 펑 → 쾅
+      impact(clamp((sp - 8) / 34, 0.08, 1) * (0.8 + 0.2 * p.grow) + (dash ? 0.15 : 0) + (p.crit ? 0.1 : 0), { pan: this._pan(p.x) });
       this._shake = Math.max(this._shake, Math.min(26, 5 + sp * 0.3 * p.grow));
       this._hitstop = Math.max(this._hitstop, sp > 28 ? 5 : 3);
       this.particles.push({ type: 'glow', x: p.x, y: p.y, size: p.r * 3, grow: 0.5, color: 'rgba(255,255,255,.95)', life: 12, max: 12 });
@@ -1347,6 +1386,12 @@ export class Game {
   _pointerDown(e) {
     const s = this._toScreen(e);
     this.pointer = { ...s, down: true, fresh: true };
+    const rb = this._recycleBtn();
+    if (rb) {
+      const S = this._scale(), V = this.view;
+      const wx = (s.x - V.cw / 2) / S + this.cam.x, wy = (s.y - V.ch / 2) / S + this.cam.y;
+      if (len(wx - rb.x, wy - rb.y) < rb.r * 1.35) { this.cycleQueue(); this.pointer.down = false; return; }
+    }
     if (this.state === 'aiming') {
       if (this.loading()) return; // 아직 올라타는 중
       if (this.bubble) this.bubble.dur = Math.min(this.bubble.dur, this.time - this.bubble.t0);
@@ -1369,15 +1414,16 @@ export class Game {
     const l = len(dx, dy);
     if (l > MAX_PULL) { dx = (dx / l) * MAX_PULL; dy = (dy / l) * MAX_PULL; }
     this.pull = { x: dx, y: dy };
-    if (!this._zoomSfx && l > 60) { this._zoomSfx = true; sfx('zoom', { vol: 0.5 }); }
+    if (!this._zoomSfx && l > 60) { this._zoomSfx = true; sfx('zoom', { vol: 0.35 }); }
+    stretch(Math.min(l, MAX_PULL) / MAX_PULL); // 고무줄이 팽팽해지는 소리
   }
   _pointerUp() {
     this.pointer.down = false;
-    if (!this.pull || this.state !== 'aiming') { this.pull = null; return; }
+    if (!this.pull || this.state !== 'aiming') { this.pull = null; stretchEnd(); return; }
     const { x, y } = this.pull;
     this.pull = null;
     if (len(x, y) > 18) this._launch(x, y);
-    else this._preview = null;
+    else { this._preview = null; stretchEnd(); }
   }
   resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1442,6 +1488,7 @@ export class Game {
     drawSlingBack(ctx, sl, gy, lp);
     drawSprite(ctx, this.state === 'clearing' ? ROBOT_HAPPY : ROBOT_IDLE, sl.x - 120, gy - 44 + Math.sin(t / 650) * 6, { h: 74, t });
     this._drawQueue(ctx);
+    this._drawRecycle(ctx);
 
     if (this._preview) this._drawTrajectory(ctx, S);
 
@@ -1656,6 +1703,44 @@ export class Game {
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(30,20,10,.8)'; ctx.fillStyle = '#FFFFFF';
     const label = `행성 핵 ${Math.ceil(ratio * 100)}%` + (this.need > 1 && c.hp > 0 ? ` · ${this.need}발 필요` : '');
     ctx.strokeText(label, V.cw / 2, y + h / 2 + 1); ctx.fillText(label, V.cw / 2, y + h / 2 + 1);
+  }
+
+  // 교체 버튼 ⟳ — 누르면 한 바퀴 휙
+  _drawRecycle(ctx) {
+    const b = this._recycleBtn();
+    if (!b) return;
+    const busy = this.loading(), t = this.time;
+    const spin = this._recycleAt ? clamp((t - this._recycleAt) / 420, 0, 1) : 1;
+    const pop = 1 + 0.18 * Math.sin(Math.PI * Math.min(1, spin * 1.4)) * (spin < 1 ? 1 : 0);
+    const r = b.r * pop;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.globalAlpha = busy ? 0.45 : 1;
+    ctx.fillStyle = 'rgba(0,0,0,.25)';
+    ctx.beginPath(); ctx.ellipse(0, r * 0.95, r * 0.9, r * 0.22, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#2E211C'; ctx.lineWidth = r * 0.14;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#FFC928';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.8, 0, TAU); ctx.fill();
+    // 두 개의 휘어진 화살표
+    ctx.rotate(-spin * TAU + t / 2400 * (busy ? 0 : 0.6));
+    ctx.strokeStyle = '#2E211C'; ctx.fillStyle = '#2E211C'; ctx.lineWidth = r * 0.17; ctx.lineCap = 'round';
+    for (const k of [0, Math.PI]) {
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.46, k + 0.35, k + 2.55); ctx.stroke();
+      const a = k + 2.55, hx = Math.cos(a) * r * 0.46, hy = Math.sin(a) * r * 0.46;
+      ctx.save(); ctx.translate(hx, hy); ctx.rotate(a + Math.PI / 2);
+      ctx.beginPath(); ctx.moveTo(r * 0.2, 0); ctx.lineTo(-r * 0.08, -r * 0.2); ctx.lineTo(-r * 0.08, r * 0.2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    // 아래 글씨
+    ctx.save();
+    ctx.globalAlpha = busy ? 0.45 : 1;
+    ctx.font = `900 ${Math.round(r * 0.5)}px "Noto Sans KR", system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.lineWidth = r * 0.16; ctx.strokeStyle = '#2E211C'; ctx.fillStyle = '#FFFFFF';
+    ctx.strokeText('교체', b.x, b.y + r * 1.12); ctx.fillText('교체', b.x, b.y + r * 1.12);
+    ctx.restore();
   }
 
   // 줄 선 머리들: 제자리에서 가끔 통통, 클리어하면 신나서 폴짝폴짝
