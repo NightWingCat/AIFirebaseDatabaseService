@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>kg-jsy-firebasedb — 서비스</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Nunito:wght@800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header>
+    <span class="brand">kg-jsy-firebasedb</span>
+    <div id="who" class="who"></div>
+  </header>
+
+  <main id="page" hidden>
+    <div class="card wide">
+      <div class="eyebrow">Service</div>
+      <h1>서비스</h1>
+      <p class="note"><span id="hello"></span> <a id="to-admin" href="/admin.html" hidden>관리자 페이지로 →</a></p>
+      <div class="placeholder">서비스 콘텐츠 영역 (임시)</div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { ready, checkAdmin, renderWho } from '/js/auth.js';
+
+    const u = await ready;
+    if (!u) location.replace('/'); // 로그인 필수
+    else {
+      renderWho(document.getElementById('who'), u);
+      document.getElementById('hello').textContent = `${u.displayName || u.email} 님, 환영합니다.`;
+      document.getElementById('page').hidden = false;
+      if (await checkAdmin()) document.getElementById('to-admin').hidden = false;
+    }
+  </script>
+</body>
+</html>

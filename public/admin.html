@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>kg-jsy-firebasedb — 관리자</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Nunito:wght@800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header>
+    <span class="brand">kg-jsy-firebasedb <span class="badge">관리자</span></span>
+    <div id="who" class="who"></div>
+  </header>
+
+  <main id="page" hidden>
+    <div class="card wide">
+      <div class="eyebrow">Admin</div>
+      <h1>관리자 페이지</h1>
+      <p class="note"><a href="/service.html">서비스 이용하기 →</a></p>
+      <div class="placeholder">관리자 콘텐츠 영역 (임시)</div>
+    </div>
+
+    <div class="card wide" style="margin-top:16px">
+      <h2>로그인한 사용자 <span id="count" class="badge"></span></h2>
+      <p class="note">Firestore <code>users</code> 컬렉션 (DB 연결 확인용)</p>
+      <div class="tbl-wrap" style="margin-top:12px">
+        <table>
+          <thead><tr><th>이메일</th><th>이름</th><th>마지막 로그인</th></tr></thead>
+          <tbody id="users"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { ready, db, checkAdmin, renderWho } from '/js/auth.js';
+    import { collection, getDocs, orderBy, query, limit } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+    const u = await ready;
+    if (!u) location.replace('/');
+    else if (!(await checkAdmin())) location.replace('/service.html'); // 관리자가 아니면 서비스로
+    else {
+      renderWho(document.getElementById('who'), u);
+      document.getElementById('page').hidden = false;
+
+      const snap = await getDocs(query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(200)));
+      document.getElementById('count').textContent = snap.size;
+      const tbody = document.getElementById('users');
+      snap.forEach((d) => {
+        const x = d.data();
+        const tr = document.createElement('tr');
+        [x.email, x.name, x.lastLoginAt?.toDate().toLocaleString('ko-KR') || '-'].forEach((v) => {
+          const td = document.createElement('td'); td.textContent = v || ''; tr.append(td);
+        });
+        tbody.append(tr);
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env*.local
+.DS_Store
+*.log
+.secret/
+secret-key/
+*-firebase-adminsdk-*.json
+.firebase/
+firebase-debug.log

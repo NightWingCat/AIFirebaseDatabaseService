@@ -1,0 +1,16 @@
+{
+  "name": "kg-jsy-firebasedb",
+  "version": "0.1.0",
+  "description": "Firebase(kg-jsy-firebasedb) 연동 임시 사이트 — 구글 로그인 · 관리자 분기 · Hosting(web.app) 배포",
+  "private": true,
+  "scripts": {
+    "config": "node scripts/fetch-web-config.cjs",
+    "deploy:rules": "node scripts/deploy-rules.cjs",
+    "deploy:hosting": "npx -y firebase-tools@14 deploy --only hosting --project kg-jsy-firebasedb --non-interactive",
+    "deploy": "npm run deploy:rules && npm run deploy:hosting",
+    "serve": "npx -y firebase-tools@14 serve --only hosting --project kg-jsy-firebasedb"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

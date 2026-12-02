@@ -1,0 +1,66 @@
+/* kg-jsy-firebasedb — 임시(더미) 사이트 공통 스타일 (Kigle 디자인 토큰 기반) */
+:root {
+  --brown: #9C5843; --brown-700: #6E3B2C;
+  --red: #FF4A4A; --green: #30A12F; --blue: #4AACFF; --yellow: #FFC34A;
+  --ink: #2E211C; --ink-muted: #5C4A42; --ink-subtle: #8C7B73;
+  --canvas: #FFFFFF; --surface-1: #FFFBF5; --surface-2: #FFF4E6;
+  --hairline: #F0E6DC; --hairline-strong: #E2D3C5;
+  --bg: var(--surface-1); --card: var(--canvas); --accent: var(--brown); --accent-ink: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #F5ECE6; --ink-muted: #CDBDB4; --ink-subtle: #9C8B83;
+    --bg: #1A1311; --card: #241B18; --surface-2: #2E2320;
+    --hairline: #3A2D29; --hairline-strong: #4A3934;
+    --accent: #C4917F; --accent-ink: #1A1311;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  min-height: 100vh; background: var(--bg); color: var(--ink);
+  font-family: "Noto Sans KR", system-ui, -apple-system, sans-serif;
+  font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+}
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 14px 20px; border-bottom: 1px solid var(--hairline); background: var(--card);
+}
+header .brand { font-family: "Nunito", sans-serif; font-weight: 900; letter-spacing: -.3px; }
+header .who { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-muted); }
+header .who img { width: 28px; height: 28px; border-radius: 999px; }
+main { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; }
+.center { min-height: calc(100vh - 60px); display: grid; place-items: center; padding: 24px 16px; }
+.card {
+  width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--hairline);
+  border-radius: 20px; padding: 32px 28px; box-shadow: 0 8px 30px rgba(46, 33, 28, .06); text-align: center;
+}
+.card.wide { max-width: none; text-align: left; }
+.eyebrow { font-family: "Nunito", sans-serif; font-size: 12px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); }
+h1 { margin: 6px 0 8px; font-size: 26px; line-height: 1.3; }
+h2 { margin: 0 0 12px; font-size: 18px; }
+p.note { margin: 0; color: var(--ink-subtle); font-size: 14px; }
+.stack { display: grid; gap: 10px; margin-top: 24px; }
+button, .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 48px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--hairline-strong);
+  background: var(--card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; text-decoration: none;
+}
+button:hover, .btn:hover { background: var(--surface-2); }
+button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button.primary:hover, .btn.primary:hover { filter: brightness(1.06); }
+button.small { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+button:disabled { opacity: .55; cursor: default; }
+.g-icon { width: 18px; height: 18px; }
+.msg { min-height: 1.4em; margin-top: 14px; font-size: 14px; color: var(--ink-subtle); }
+.msg.err { color: var(--red); }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--accent); }
+.tbl-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+th { color: var(--ink-subtle); font-weight: 600; }
+.placeholder {
+  margin-top: 20px; padding: 40px 16px; border: 2px dashed var(--hairline-strong); border-radius: 16px;
+  text-align: center; color: var(--ink-subtle);
+}
+[hidden] { display: none !important; }

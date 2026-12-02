@@ -1,0 +1,36 @@
+rules_version = '2';
+// kg-jsy-firebasedb — Firestore 보안 규칙
+//  · 관리자: 구글 로그인 + 인증된 이메일이 letell1993@gmail.com 인 계정 (관리자 이메일은 여기서만 검증)
+//  · 일반 사용자: 구글 로그인. 내 users 문서만 읽고 씀
+//  · admin/*  : 관리자만 읽기 — 클라이언트는 admin/probe 읽기 성공 여부로 관리자를 판별
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function hasGoogle() {
+      return signedIn() && request.auth.token.email is string && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return hasGoogle() && request.auth.token.email == 'letell1993@gmail.com';
+    }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    match /admin/{doc} {
+      allow read, write: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow read: if isAdmin() || isOwner(uid);
+      allow create, update: if isOwner(uid) && hasGoogle()
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'photoURL', 'lastLoginAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.lastLoginAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // 그 밖의 경로는 모두 막음
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
