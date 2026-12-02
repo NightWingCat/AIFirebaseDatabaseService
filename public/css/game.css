@@ -97,6 +97,31 @@ h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
 .cards .card { opacity: 0; transform: translateY(30px) scale(.9); transition: opacity .35s var(--d, 0s), transform .35s cubic-bezier(.2, 1.6, .4, 1) var(--d, 0s), border-color .15s; pointer-events: none; }
 .cards.show .card { opacity: 1; transform: none; pointer-events: auto; }
 .cards.show .card:hover { transform: translateY(-4px); }
+/* 고른 카드 · 최종 선택 */
+.cards.has-pick .card:not(.picked) { opacity: .55; transform: scale(.96); }
+.cards .card.picked { border-color: #FFC928; box-shadow: 0 0 0 4px rgba(255, 201, 40, .55), 0 10px 28px rgba(255, 180, 0, .35); transform: translateY(-8px) scale(1.03); }
+.cards .card.picked .ic { animation: pulse .9s infinite; }
+.card-confirm { display: flex; margin: 16px auto 0; min-width: 240px; justify-content: center; font-size: 17px; padding: 12px 22px; }
+.card-confirm:not(:disabled) { animation: pulse 1.2s infinite; }
+/* 카드 획득! (짜잔) */
+.card-get { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(12, 8, 30, .78); overflow: hidden; animation: cgIn .25s ease-out; }
+.card-get.out { animation: cgOut .45s ease-in forwards; }
+.card-get .rays { position: absolute; width: 1400px; height: 1400px; left: 50%; top: 50%; margin: -700px 0 0 -700px; opacity: .55;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 220, 90, .55) 0 8deg, transparent 8deg 22deg);
+  -webkit-mask: radial-gradient(circle, #000 0 18%, transparent 60%); mask: radial-gradient(circle, #000 0 18%, transparent 60%); animation: spin 8s linear infinite; }
+.card-get .card { position: relative; width: min(280px, 72vw); min-height: 0; opacity: 1; pointer-events: none; animation: cgPop .6s cubic-bezier(.2, 1.7, .4, 1) both; box-shadow: 0 0 0 5px #FFC928, 0 0 60px rgba(255, 210, 60, .7); }
+.card-get .cg-title { position: absolute; top: calc(50% - 250px); left: 0; right: 0; text-align: center; font-size: 42px; font-weight: 900; color: #FFE45C;
+  -webkit-text-stroke: 2px #A86F00; text-shadow: 0 5px 0 #7A4F00, 0 0 30px rgba(255, 220, 90, .9); animation: cgTitle .55s .15s cubic-bezier(.2, 1.8, .4, 1) both; }
+.card-get .spark { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; background: #FFE45C; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  opacity: 0; animation: spark .9s var(--dl) ease-out forwards; }
+@keyframes cgIn { from { opacity: 0; } }
+@keyframes cgOut { to { opacity: 0; transform: scale(1.08); } }
+@keyframes cgPop { 0% { transform: scale(.3) rotate(-12deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes cgTitle { 0% { transform: scale(2.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes spark { 0% { opacity: 1; transform: translate(0, 0) scale(.4); } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.3) rotate(160deg); } }
+.fader { position: absolute; inset: 0; z-index: 30; background: #0C0820; opacity: 0; pointer-events: none; transition: opacity .45s ease; }
+.fader.on { opacity: 1; pointer-events: auto; }
+@media (max-height: 640px) { .card-get .cg-title { top: 18px; font-size: 32px; } }
 /* 클리어 별 3개 — 땅! 땅! 땅! */
 .clear-stars { display: flex; justify-content: center; gap: 18px; margin: 10px 0 4px; }
 .cstar { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 120px; }

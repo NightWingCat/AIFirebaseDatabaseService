@@ -250,7 +250,7 @@ function showCards(bonus, gold, res) {
   const picks = drawCards();
   const box = $('cards');
   box.innerHTML = '';
-  box.classList.remove('show');
+  box.classList.remove('show', 'has-pick');
   const label = { growth: '캐릭터 성장', scale: '크기', power: '위력' };
   picks.forEach(({ card: c, char }, k) => {
     const ch = char ? CHAR[char] : null;
@@ -268,19 +268,73 @@ function showCards(bonus, gold, res) {
     const cv = b.querySelector('canvas'), ctx = cv.getContext('2d');
     if (ch) { ctx.translate(0, 12); drawCocobiFit(ctx, SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`], cv.width, cv.height - 14, { pose: 'happy' }); }
     else CHARACTERS.forEach((cc, i) => { ctx.save(); ctx.translate(i * 52 - 2, 30); drawCocobiFit(ctx, SKIN[pl.equipped[cc.id]] || SKIN[`${cc.id}_normal`], 70, 90); ctx.restore(); });
+    // 탭하면 고르기만 — [최종 선택]을 눌러야 확정
     b.onclick = () => {
-      if (!box.classList.contains('show')) return;
+      if (!box.classList.contains('show') || picked?.done) return;
       sfx('card');
-      applyCard(run.mods, c.id, char);
-      run.cards.push(char ? `${c.id}@${char}` : c.id);
-      run.stage++;
-      playStage();
+      picked = { c, char, el: b };
+      for (const x of box.children) x.classList.toggle('picked', x === b);
+      box.classList.add('has-pick');
+      const btn = $('card-confirm');
+      btn.disabled = false;
+      btn.textContent = `최종 선택 — ${b.querySelector('b').textContent}`;
     };
     box.append(b);
   });
+  let picked = null;
+  const btn = $('card-confirm');
+  btn.disabled = true;
+  btn.textContent = '카드를 골라 주세요';
+  btn.onclick = () => {
+    if (!picked || picked.done) return;
+    picked.done = true;
+    btn.disabled = true;
+    applyCard(run.mods, picked.c.id, picked.char);
+    run.cards.push(picked.char ? `${picked.c.id}@${picked.char}` : picked.c.id);
+    run.stage++;
+    cardGet(picked.el, () => fadeTo(() => playStage()));
+  };
   setTimeout(() => { box.classList.add('show'); sfx('card', { vol: 0.5 }); }, 350 + 3 * 420 + 250);
   $('mods-line').textContent = run.cards.length ? `보유 강화: ${modsSummary()}` : '';
   show('ov-cards');
+}
+// 카드 획득! (짜잔) — 고른 카드가 가운데로 커지며 빛줄기 · 반짝이
+function cardGet(src, done) {
+  const host = $('ov-cards').parentElement;
+  const wrap = document.createElement('div');
+  wrap.className = 'card-get';
+  const card = src.cloneNode(true);
+  card.classList.remove('picked');
+  card.removeAttribute('style');
+  card.style.setProperty('--cc', src.style.getPropertyValue('--cc') || '#FFC34A');
+  const c0 = src.querySelector('canvas'), c1 = card.querySelector('canvas');
+  c1.getContext('2d').drawImage(c0, 0, 0);
+  wrap.innerHTML = '<div class="rays"></div><div class="cg-title">카드 획득!</div>';
+  wrap.append(card);
+  for (let i = 0; i < 18; i++) {
+    const sp = document.createElement('i');
+    sp.className = 'spark';
+    const a = (i / 18) * Math.PI * 2, d = 160 + Math.random() * 140;
+    sp.style.setProperty('--x', `${Math.cos(a) * d}px`); sp.style.setProperty('--y', `${Math.sin(a) * d}px`);
+    sp.style.setProperty('--dl', `${0.25 + Math.random() * 0.2}s`);
+    wrap.append(sp);
+  }
+  host.append(wrap);
+  sfx('grow', { vol: 0.8 });
+  setTimeout(() => { sfx('clear', { vol: 0.7 }); sfx('star', { vol: 0.8, rate: 1.3 }); }, 260);
+  setTimeout(() => { wrap.classList.add('out'); done(); }, 1700);
+  setTimeout(() => wrap.remove(), 2600);
+}
+// 화면을 어둡게 덮었다가(페이드 아웃) 다음 장면을 깔고 다시 밝게(페이드 인)
+function fadeTo(next) {
+  const host = $('ov-cards').parentElement;
+  let f = host.querySelector('.fader');
+  if (!f) { f = document.createElement('div'); f.className = 'fader'; host.append(f); }
+  requestAnimationFrame(() => f.classList.add('on'));
+  setTimeout(() => {
+    next();
+    setTimeout(() => f.classList.remove('on'), 120);
+  }, 480);
 }
 // 보유 강화 요약 — 캐릭터별로 묶어서
 function modsSummary() {
