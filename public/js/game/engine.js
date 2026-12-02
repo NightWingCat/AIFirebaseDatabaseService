@@ -20,6 +20,7 @@ import { MAX_PULL, LAUNCH_SPEED, MAX_SPEED, applyGravity, wallContact, reflect, 
 export { drawCocobiFit };
 
 const VIEW_H = 900;          // 기본 줌에서 화면 높이에 들어오는 월드 높이
+const MIN_PULL = 34;          // 이보다 덜 당기고 놓으면 취소 (살짝 끌린 손가락에 한 발이 몰래 나가지 않게)
 const IL_HOLD = 1100;        // 여러 행성 중 하나가 터진 뒤 그 자리에 머무는 시간 (게임 ms — 앞부분은 슬로모션)
 const IL_FOCUS = 2100;       // 이어서 남은 행성을 비추는 시간
 const QUEUE_SHOW = 5;
@@ -260,7 +261,13 @@ export class Game {
       const nx = a.path[0];
       if (nx) { nx.fx = a.x; nx.fy = a.y; nx.t0 = this.time; }
       sfx(h.toSling ? 'select' : 'land', { vol: h.toSling ? 0.8 : 0.25, rate: 1.15, pan: -0.6 });
-      if (h.toSling && a === this.actors[0] && this.state === 'aiming') this._say(a.id);
+      if (h.toSling && a === this.actors[0] && this.state === 'aiming') {
+        this._say(a.id);
+        if (this.shotsLeft === 1 && this.loadout.shots > 1) {
+          const sl = this.stage.sling;
+          this._text(sl.x, sl.y - 120, '마지막 한 발!', '#FF6B6B', 30, 100);
+        }
+      }
     }
   }
   loading() { return this.state === 'aiming' && !!this.actors?.[0]?.path.length; }
@@ -1185,7 +1192,7 @@ export class Game {
 
   // ── 궤적 미리보기 (행성 중력 포함, 목표까지 전부) ─────────────
   _updatePreview() {
-    if (this.state !== 'aiming' || !this.pull || len(this.pull.x, this.pull.y) < 18) { this._preview = null; return; }
+    if (this.state !== 'aiming' || !this.pull || len(this.pull.x, this.pull.y) < MIN_PULL) { this._preview = null; return; }
     const st = this.projStats(this.charId), h = this.stage.home;
     const f = clamp(len(this.pull.x, this.pull.y) / MAX_PULL, 0, 1);
     const speed = LAUNCH_SPEED * f * st.speedMult;
@@ -1366,12 +1373,22 @@ export class Game {
   _bind() {
     this._h = {
       down: (e) => this._pointerDown(e), move: (e) => this._pointerMove(e), up: (e) => this._pointerUp(e),
-      key: (e) => { if (e.code === 'Space') { e.preventDefault(); this.useSkill(); } },
+      key: (e) => {
+        if (e.code === 'Space') { e.preventDefault(); this.useSkill(); }
+        else if (e.code === 'Escape' && this.cancelAim()) e.preventDefault();
+      },
+      // 우클릭 = 조준 취소 (왼쪽 버튼으로 당기는 도중 오른쪽을 눌러도). 브라우저 메뉴는 띄우지 않는다
+      mdown: (e) => { if (e.button === 2) this.cancelAim(); },
+      ctx: (e) => { e.preventDefault(); this.cancelAim(); },
+      cancel: () => this.cancelAim(true),
       resize: () => this.resize(),
     };
     this.canvas.addEventListener('pointerdown', this._h.down);
     window.addEventListener('pointermove', this._h.move);
     window.addEventListener('pointerup', this._h.up);
+    window.addEventListener('pointercancel', this._h.cancel);
+    window.addEventListener('mousedown', this._h.mdown, true);
+    this.canvas.addEventListener('contextmenu', this._h.ctx);
     window.addEventListener('keydown', this._h.key);
     window.addEventListener('resize', this._h.resize);
   }
@@ -1379,12 +1396,17 @@ export class Game {
     this.canvas.removeEventListener('pointerdown', this._h.down);
     window.removeEventListener('pointermove', this._h.move);
     window.removeEventListener('pointerup', this._h.up);
+    window.removeEventListener('pointercancel', this._h.cancel);
+    window.removeEventListener('mousedown', this._h.mdown, true);
+    this.canvas.removeEventListener('contextmenu', this._h.ctx);
     window.removeEventListener('keydown', this._h.key);
     window.removeEventListener('resize', this._h.resize);
   }
   _toScreen(e) { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   _pointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return; // 오른쪽·가운데 버튼은 당기지 않는다 (우클릭은 취소)
     const s = this._toScreen(e);
+    this._ptrType = e.pointerType || 'mouse';
     this.pointer = { ...s, down: true, fresh: true };
     const rb = this._recycleBtn();
     if (rb) {
@@ -1397,6 +1419,7 @@ export class Game {
       if (this.bubble) this.bubble.dur = Math.min(this.bubble.dur, this.time - this.bubble.t0);
       this.introUntil = 0;
       this.pull = { x: 0, y: 0 };
+      this._aimT0 = performance.now();
       this._dragStart = s;
       this._zoomSfx = false;
       sfx('pull');
@@ -1422,8 +1445,24 @@ export class Game {
     if (!this.pull || this.state !== 'aiming') { this.pull = null; stretchEnd(); return; }
     const { x, y } = this.pull;
     this.pull = null;
-    if (len(x, y) > 18) this._launch(x, y);
-    else { this._preview = null; stretchEnd(); }
+    if (len(x, y) >= MIN_PULL) this._launch(x, y);
+    else this._aimCancelled(true); // 덜 당기고 놓음 = 취소
+  }
+  // 조준 취소 (우클릭 · ESC · 덜 당기고 놓기 · 터치 취소) — 발사 수는 그대로
+  cancelAim(quiet = false) {
+    if (!this.pull || this.state !== 'aiming') return false;
+    this.pull = null;
+    this._aimCancelled(quiet);
+    return true;
+  }
+  _aimCancelled(quiet) {
+    this._preview = null;
+    stretchEnd();
+    this._aimT0 = 0;
+    if (quiet) return;
+    const sl = this.stage.sling;
+    this._text(sl.x, sl.y - 70, '조준 취소', '#FFFFFF', 24, 50);
+    sfx('land', { vol: 0.5, rate: 0.8 });
   }
   resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1517,6 +1556,45 @@ export class Game {
     this._drawSpeedLines(ctx, V);
     if (this._flash > 0) { ctx.fillStyle = `rgba(255, 250, 235, ${Math.min(1, this._flash * 1.2)})`; ctx.fillRect(0, 0, V.cw, V.ch); }
     this._drawPlanetBar(ctx, V);
+    this._drawCancelHint(ctx, V, S, lp);
+  }
+
+  // 당기는 동안: 손(마우스) 곁에 취소 방법을 띄운다. 덜 당긴 상태면 "놓으면 취소"
+  _drawCancelHint(ctx, V, S, lp) {
+    if (!this.pull || this.state !== 'aiming' || !lp || !this._aimT0) return;
+    const a = clamp((performance.now() - this._aimT0 - 120) / 220, 0, 1);
+    if (a <= 0) return;
+    const weak = len(this.pull.x, this.pull.y) < MIN_PULL;
+    const touch = this._ptrType !== 'mouse';
+    const parts = weak ? [['놓으면 ', 0], ['취소', 2]]
+      : touch ? [['처음 자리로 되돌려 놓으면 ', 0], ['취소', 2]]
+      : [['우클릭', 1], [' 또는 ', 0], ['ESC', 1], [' 조준 취소', 0]];
+    const px = (lp.x - this.cam.x) * S + V.cw / 2, py = (lp.y - this.cam.y) * S + V.ch / 2;
+    const r = this.projStats(this.charId).r * S;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = '800 14px "Noto Sans KR", system-ui, sans-serif';
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const padK = 7, w = parts.reduce((s2, [t, k]) => s2 + ctx.measureText(t).width + (k === 1 ? padK * 2 + 4 : 0), 0) + 22, h = 32;
+    // 당겨진 캐릭터 머리 위 (손가락·커서에 가리지 않게)
+    let x = px - w / 2, y = py - r - h - (touch ? 40 : 22);
+    x = clamp(x, 10, V.cw - w - 10); y = clamp(y, 10, V.ch - h - 10);
+    ctx.fillStyle = weak ? 'rgba(60, 46, 40, .82)' : 'rgba(30, 22, 19, .88)';
+    ctx.strokeStyle = weak ? 'rgba(255,255,255,.5)' : '#FF8A8A'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); ctx.stroke();
+    let cx = x + 11;
+    for (const [t, k] of parts) {
+      const tw = ctx.measureText(t).width;
+      if (k === 1) { // 키캡
+        ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.roundRect(cx, y + 5, tw + padK * 2, h - 10, 6); ctx.fill();
+        ctx.fillStyle = '#2E211C'; ctx.fillText(t, cx + padK, y + h / 2 + 1);
+        cx += tw + padK * 2 + 4;
+      } else {
+        ctx.fillStyle = k === 2 ? '#FF9B9B' : '#FFFFFF'; ctx.fillText(t, cx, y + h / 2 + 1);
+        cx += tw;
+      }
+    }
+    ctx.restore();
   }
 
   _drawEnemy(ctx, e, t) {

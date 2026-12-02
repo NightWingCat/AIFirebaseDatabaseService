@@ -597,6 +597,7 @@ let bfSize = null, bfAt = '';
 function placeBuffs(sx, sy) {
   const box = $('buffs');
   if (!box || box.hidden) return;
+  box.classList.toggle('away', !!game.pull || game.state !== 'aiming'); // 당기는 동안엔 비켜 준다 (취소 안내가 보이게)
   const host = box.offsetParent;
   if (!host) return;
   if (!bfSize) bfSize = { w: box.offsetWidth, h: box.offsetHeight };
@@ -626,8 +627,12 @@ function onHud(h) {
   $('hud-score').textContent = fmt(run.score + h.score);
   const total = currentLoadout?.shots || h.shotsLeft;
   const shots = $('shots');
-  if (shots.children.length !== total) shots.innerHTML = '<span></span>'.repeat(total);
-  [...shots.children].forEach((s, i) => s.classList.toggle('used', i >= h.shotsLeft));
+  if (shots.querySelectorAll('span').length !== total) shots.innerHTML = '<span></span>'.repeat(total) + '<em></em>';
+  shots.querySelectorAll('span').forEach((s, i) => s.classList.toggle('used', i >= h.shotsLeft));
+  // 남은 발사를 숫자로도 — 마지막 한 발은 빨갛게
+  const em = shots.querySelector('em');
+  em.textContent = h.shotsLeft > 0 ? `남은 ${h.shotsLeft}발` : '발사 끝';
+  shots.classList.toggle('last', h.shotsLeft <= 1);
   for (const b of $('picker').children) b.disabled = h.state !== 'aiming';
   // 스킬은 조건을 만족하면 자동 발동 — 버튼은 숨긴다 (탭 / Space 로 미리 쓰는 것은 그대로 가능)
   $('btn-skill').hidden = true;
