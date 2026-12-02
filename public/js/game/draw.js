@@ -60,7 +60,7 @@ export function alienDef(g, anim) {
 }
 export function alienDefs(g) {
   const L = ALIEN_LOOKS[g.type];
-  return [alienDef(g), L.hit && alienDef(g, L.hit), L.angry && alienDef(g, L.angry)].filter(Boolean);
+  return [alienDef(g), L.hit && alienDef(g, L.hit), L.angry && alienDef(g, L.angry), L.hurt && alienDef(g, L.hurt)].filter(Boolean); // 미리 구워 둔다 (폭발 순간 버벅임 방지)
 }
 // 처치 연출: 슬라임은 팡(color_slime_pop), UFO 는 추락(crush)
 export function deathFx(g) {
@@ -70,19 +70,71 @@ export function deathFx(g) {
 }
 
 export function drawAlienSprite(ctx, b, t) {
-  const d = b.game, L = ALIEN_LOOKS[d.type], r = d.r;
-  const anim = d.hitFlash > 0.25 && L.hit ? L.hit : d.angry && L.angry ? L.angry : L.idle;
+  const d = b.game, L = ALIEN_LOOKS[d.type], r = d.r, f = b.flung;
+  // 폭풍에 날아가는 중: 아파하는 포즈 한 장으로 고정 (프레임이 왔다 갔다 하며 덜덜거리지 않게)
+  const anim = f ? L.hurt || L.idle : d.hitFlash > 0.25 && L.hit ? L.hit : d.angry && L.angry ? L.angry : L.idle;
   const def = alienDef(d, anim);
-  const sq = 1 + 0.18 * (d.hitFlash || 0);
+  const sq = f ? 1 + 0.12 * Math.sin((t - f.born) / 70) * Math.max(0, 1 - (t - f.born) / 900) : 1 + 0.18 * (d.hitFlash || 0);
   const size = d.look.w ? { w: r * d.look.w } : L.w ? { w: r * L.w } : { h: r * L.h };
   ctx.save();
   ctx.translate(b.position.x, b.position.y);
-  ctx.rotate(d.type === 'drone' ? b.angle * 0.3 : b.angle);
+  ctx.rotate(d.type === 'drone' && !f ? b.angle * 0.3 : b.angle);
   const ok = drawSprite(ctx, def, 0, L.anchor === 'bottom' ? r : 0, {
-    ...size, anchor: L.anchor, t, phase: d.phase, sx: sq, sy: 2 - sq,
+    ...size, anchor: L.anchor, t: f ? (L.hurt ? Math.min(t - f.born, 600) : 0) : t, phase: f ? 0 : d.phase, once: !!(f && L.hurt), sx: sq, sy: 2 - sq,
   });
+  if (ok && f) hurtFace(ctx, d, L, r, t - f.born, size.w || r * 2.6);
   ctx.restore();
   return ok;
+}
+// 아야야! — 날아가는 외계인 얼굴: 질끈 감은 눈(> <) · 우는 입 · 눈물 · 머리 위 빙글빙글 별
+function hurtFace(ctx, d, L, r, age, w) {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (d.type === 'slime') {
+    // 슬라임은 아파하는 애니가 없어서 얼굴을 직접 그린다 (눈 · 입 자리 = 리그에서 잰 위치)
+    const ex = -0.17 * w, ey = r - 0.39 * w, gap = 0.065 * w, s = 0.05 * w;
+    ctx.fillStyle = d.look?.color || '#8BE04E';
+    ctx.beginPath(); ctx.ellipse(ex, ey + 0.02 * w, 0.15 * w, 0.11 * w, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.ellipse(ex, ey - 0.03 * w, 0.12 * w, 0.05 * w, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#2E211C'; ctx.lineWidth = Math.max(2, 0.028 * w);
+    ctx.beginPath(); // > <
+    ctx.moveTo(ex - gap - s * 0.6, ey - s * 0.7); ctx.lineTo(ex - gap + s * 0.5, ey); ctx.lineTo(ex - gap - s * 0.6, ey + s * 0.7);
+    ctx.moveTo(ex + gap + s * 0.6, ey - s * 0.7); ctx.lineTo(ex + gap - s * 0.5, ey); ctx.lineTo(ex + gap + s * 0.6, ey + s * 0.7);
+    ctx.stroke();
+    // 엉엉 우는 입 (벌렸다 오므렸다)
+    const mo = 0.035 * w * (1 + 0.35 * Math.sin(age / 60));
+    ctx.fillStyle = '#5A1E2A'; ctx.beginPath(); ctx.ellipse(ex, ey + 0.085 * w, 0.045 * w, mo, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FF7A8A'; ctx.beginPath(); ctx.ellipse(ex, ey + 0.085 * w + mo * 0.45, 0.028 * w, mo * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+    tears(ctx, ex - gap, ex + gap, ey, w, age);
+  } else if (d.type === 'drone') {
+    // UFO: 연기 + 고장 스파크
+    ctx.fillStyle = 'rgba(80,80,90,.5)';
+    for (let k = 0; k < 3; k++) { const ph = ((age / 300) + k / 3) % 1; ctx.beginPath(); ctx.arc(-r * 0.4 + k * r * 0.3, -r * (0.5 + ph), r * (0.15 + ph * 0.3), 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    tears(ctx, -0.12 * w, 0.12 * w, -r * 0.9, w * 0.9, age);
+  }
+  // 머리 위 빙글빙글 별 (어지러워!)
+  const top = L.anchor === 'bottom' ? r - (L.h ? L.h * r : w * 0.62) - 0.08 * w : -r * 1.2;
+  for (let k = 0; k < 3; k++) {
+    const a = age / 160 + (k / 3) * Math.PI * 2, x = Math.cos(a) * 0.24 * w, y = top + Math.sin(a) * 0.07 * w;
+    star5(ctx, x, y, 0.06 * w, k % 2 ? '#FFE45C' : '#FFFFFF');
+  }
+}
+function tears(ctx, xl, xr, y, w, age) {
+  ctx.fillStyle = '#7FD8FF';
+  for (const [x, dir] of [[xl, -1], [xr, 1]]) {
+    for (let k = 0; k < 2; k++) {
+      const ph = ((age / 260) + k * 0.5) % 1, tx = x + dir * (0.04 + ph * 0.22) * w, ty = y - 0.02 * w + ph * ph * 0.1 * w, s = 0.035 * w * (1 - ph * 0.4);
+      ctx.globalAlpha = 1 - ph * 0.7;
+      ctx.beginPath(); ctx.moveTo(tx - dir * s * 1.6, ty - s * 0.2); ctx.quadraticCurveTo(tx + dir * s, ty - s, tx + dir * s, ty); ctx.arc(tx, ty, s, 0, Math.PI); ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function star5(ctx, x, y, R, col) {
+  ctx.fillStyle = col; ctx.strokeStyle = 'rgba(46,33,28,.6)'; ctx.lineWidth = R * 0.25;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? R * 0.45 : R; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.stroke(); ctx.fill();
 }
 
 export function drawHpBar(ctx, d, x, y, r) {

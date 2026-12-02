@@ -177,7 +177,7 @@ export function generateStage(seed, s, D) {
   const picked = nPl === 1 ? pickLanes(res2, tier)
     : planets.flatMap((_, i) => pickLanes(res2.filter((q) => q.pi === i), tier).slice(0, i === 0 ? 2 : 1));
   const lanes = picked.map((l) => {
-    const v = launchVel(l.a, l.f);
+    const v = launchVel(l.a, l.f, 1, world);
     const sim = simulate(world, v.vx, v.vy, { every: 1, maxSteps: 900 });
     const pts = [];
     for (let i = 0; i < sim.pts.length; i += 2) pts.push({ x: sim.pts[i], y: sim.pts[i + 1] });
@@ -254,7 +254,7 @@ export function generateStage(seed, s, D) {
   for (let it = 0; it < 8; it++) {
     let bad = null, badLane = null;
     for (const ln of lanes) {
-      const v = launchVel(ln.a, ln.f);
+      const v = launchVel(ln.a, ln.f, 1, world);
       const sim = simulate(world, v.vx, v.vy, { every: 0, maxSteps: 900, items });
       if (sim.end === 'hit') continue;
       bad = sim.picked.filter((q) => q.type === 'boost').pop() || sim.picked.pop();
@@ -270,7 +270,7 @@ export function generateStage(seed, s, D) {
         if (Math.hypot(q.x - bad.x, q.y - bad.y) < 120 || !put(bad.type, q.x, q.y, 90)) continue;
         const cand = items[items.length - 1];
         cand.moved = true;
-        const v = launchVel(badLane.a, badLane.f);
+        const v = launchVel(badLane.a, badLane.f, 1, world);
         if (simulate(world, v.vx, v.vy, { every: 0, maxSteps: 900, items }).end === 'hit') break;
         items.pop();
       }
@@ -333,7 +333,7 @@ function sweep(world, da, df) {
   for (let a = 6; a <= 84; a += da, ia++) {
     let jf = 0;
     for (let f = 0.36; f <= 1.0001; f += df, jf++) {
-      const v = launchVel(a, f);
+      const v = launchVel(a, f, 1, world);
       const r = simulate(world, v.vx, v.vy, { every: 0, maxSteps: 650 });
       out.push({ a, f, ia, jf, hit: !!r.hit, pi: r.hit ? r.hit.pi : -1, bounces: r.bounces.length, apex: r.apex });
     }

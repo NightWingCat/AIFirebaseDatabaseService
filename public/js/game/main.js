@@ -9,7 +9,7 @@ import { generateStage, MISSIONS } from './stagegen.js';
 import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
-  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
+  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, charMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
   ACH_MEDAL, ALIEN_LOOKS,
 } from './data.js';
 import {
@@ -36,6 +36,7 @@ const isAdmin = await checkAdmin();
 let run = null;         // 진행 중인 런
 let currentLoadout = null;
 let selectedChar = 'lobi';
+let buffsFor = null;     // 오른쪽 아래 카드 현황이 지금 보여 주는 캐릭터
 let familyRaf = 0, gachaRaf = 0; // 메뉴 가족 / 뽑기 연출 애니메이션
 let D = mergeDifficulty(null);
 let firstConfig = true;
@@ -462,7 +463,8 @@ $('res-share').onclick = async () => {
 
 // ── HUD · 캐릭터 선택 ───────────────────────────────
 function setPlayUi(on) {
-  $('hud').hidden = !on; $('shots').hidden = !on; $('picker').hidden = !on;
+  $('hud').hidden = !on; $('shots').hidden = !on; $('picker').hidden = !on; if ($('buffs')) $('buffs').hidden = !on;
+  buffsFor = null;
   if (!on) $('btn-skill').hidden = true;
 }
 
@@ -495,10 +497,56 @@ function paintPicker() {
 }
 function markPicker() { for (const b of $('picker').children) b.classList.toggle('on', b.dataset.id === selectedChar); }
 
+// ── 장전된 캐릭터의 로그라이크 카드 현황 ──
+const NUM = (v) => +v.toFixed(2);
+// 강화 수치 → 사람이 읽는 줄 (음수면 디버프)
+const BUFF_STATS = [
+  ['atk', '공격력', (v) => `${Math.round(v * 100)}%`],
+  ['scale', '크기', (v) => `${Math.round(v * 100)}%`],
+  ['crit', '치명타 확률', (v) => `${Math.round(v * 100)}%p`],
+  ['critMult', '치명타 배율', (v) => `×${NUM(v)}`],
+  ['speed', '발사 속도', (v) => `${Math.round(v * 100)}%`],
+  ['skill', '스킬 위력', (v) => `${Math.round(v * 100)}%`],
+  ['skillUses', '스킬 횟수', (v) => `${NUM(v)}회`, 1],
+  ['pierce', '관통', (v) => `${NUM(v)}`],
+  ['shockwave', '충격파', (v) => `Lv.${NUM(v)}`],
+  ['extraShots', '발사', (v) => `${NUM(v)}발`],
+  ['cocoSplit', '분열', (v) => `${NUM(v)}발`],
+  ['papaBlast', '폭발 반경', (v) => `${Math.round(v * 100)}%`],
+  ['lobiDash', '돌진 시간', (v) => `${Math.round(v * 100)}%`],
+  ['mamaBoost', '부스터', (v) => `${Math.round(v * 100)}%`],
+];
+function renderBuffs(charId) {
+  const box = $('buffs');
+  if (!run || !box) return;
+  buffsFor = charId;
+  const ch = CHAR[charId];
+  // 이 캐릭터 몫 카드 + 모두에게 주는 카드
+  const counts = new Map();
+  for (const e of run.cards) {
+    const [id, who] = e.split('@');
+    const c = CARD[id];
+    if (!c || (who ? who !== charId : !c.global && c.char && c.char !== charId)) continue;
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  const m = charMods(run.mods, charId);
+  const lines = BUFF_STATS.map(([k, label, f, base = 0]) => ({ label, v: (m[k] || 0) - base, f })).filter((x) => Math.abs(x.v) > 1e-6);
+  const up = lines.filter((x) => x.v > 0).length, down = lines.filter((x) => x.v < 0).length;
+  const n = [...counts.values()].reduce((a, b) => a + b, 0);
+  box.innerHTML = `
+    <div class="bf-head"><b>${ch?.name || charId}</b> 장전 · 카드 ${n}장
+      ${up ? `<span class="bf-tag up">▲ 버프 ${up}</span>` : ''}${down ? `<span class="bf-tag down">▼ 디버프 ${down}</span>` : ''}</div>
+    ${n ? `<div class="bf-cards">${[...counts].map(([id, k]) => `<span class="bf-card ${CARD[id].group}" title="${CARD[id].desc}"><i>${cardIcon(id)}</i>${CARD[id].name}${CARD[id].global ? '<em>모두</em>' : ''}${k > 1 ? `<b>×${k}</b>` : ''}</span>`).join('')}</div>` : '<div class="bf-none">아직 받은 카드가 없어요</div>'}
+    ${lines.length ? `<div class="bf-total">${lines.map((x) => `<span class="${x.v > 0 ? 'up' : 'down'}">${x.v > 0 ? '▲' : '▼'} ${x.label} ${x.v > 0 ? '+' : '−'}${x.f(Math.abs(x.v))}</span>`).join('')}</div>` : ''}`;
+  box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+}
+
 function onHud(h) {
   if (!run) return;
   // 줄 선 순서대로 다음 타자가 올라타면 아래 선택 버튼도 따라간다
   if (h.charId && h.charId !== selectedChar) { selectedChar = h.charId; markPicker(); }
+  // 오른쪽 아래: 지금 장전된 캐릭터가 받은 카드 · 합계 버프 (다음 타자가 올라타면 바뀐다)
+  if (h.state === 'aiming' && h.charId && h.charId !== buffsFor) renderBuffs(h.charId);
   $('hud-aliens').textContent = h.aliensLeft;
   $('hud-score').textContent = fmt(run.score + h.score);
   const total = currentLoadout?.shots || h.shotsLeft;

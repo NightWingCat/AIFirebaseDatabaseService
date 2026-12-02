@@ -15,7 +15,7 @@ import {
   ITEM_INFO, drawItem, drawMeteor, drawFx, drawWalls, drawItemBubble,
 } from './space.js';
 import { planetTexOf } from './stagegen.js';
-import { MAX_PULL, LAUNCH_SPEED, MAX_SPEED, applyGravity, wallContact, reflect, pathClear, simulate, outOfBounds, boostKick, BUBBLE_E, aimPlanet, BOOST_STEPS } from './flight.js';
+import { MAX_PULL, LAUNCH_SPEED, MAX_SPEED, applyGravity, wallContact, reflect, pathClear, simulate, outOfBounds, boostKick, BUBBLE_E, aimPlanet, BOOST_STEPS, capLaunch } from './flight.js';
 
 export { drawCocobiFit };
 
@@ -126,6 +126,7 @@ export class Game {
     pl.gfx = new PlanetGfx(pl);
     return pl;
   }
+  _world() { return { sling: this.stage.sling, home: this.stage.home, planets: this.planets, walls: this.walls }; }
   get alivePlanets() { return this.planets.filter((q) => !q.gone); }
   // 가장 가까운(앞쪽 우선) 살아 있는 행성 — 스킬 · 유도용
   _aimPl(b) { return aimPlanet(this.planets, b); }
@@ -409,12 +410,18 @@ export class Game {
     this._shake = last ? 40 : 26;
     sfx('planet_boom', { vol: 1 }); sfx('magma_boom', { vol: 0.9 });
     // 남은 지층은 전부 파편이 되어 사방으로
+    // 파편은 최대 ~70조각만 (셀마다 하나씩 그리면 수백 장이라 폭발 순간 버벅인다) — 대신 조금 크게
+    let live = 0;
+    for (const g of pl.rings) for (let j = 0; j < g.n; j++) if (g.hp[j] > 0) live++;
+    const every = Math.max(1, Math.ceil(live / 70)), big = Math.min(1.8, Math.sqrt(every));
+    let c = 0;
     for (const g of pl.rings) {
       for (let j = 0; j < g.n; j++) {
         if (g.hp[j] <= 0) continue;
         g.hp[j] = 0;
+        if (c++ % every) continue;
         const x = g.cx[j], y = g.cy[j], d = len(x - pl.x, y - pl.y) || 1, s = rand(5, 16) * (0.6 + d / pl.R);
-        this.particles.push({ type: 'img', img: `chunk_${j % 5}`, x, y, vx: ((x - pl.x) / d) * s, vy: ((y - pl.y) / d) * s, rot: rand(0, 6), vr: rand(-0.25, 0.25), size: rand(26, 60), life: rand(80, 130), max: 130, drag: 0.985 });
+        this.particles.push({ type: 'img', img: `chunk_${j % 5}`, x, y, vx: ((x - pl.x) / d) * s, vy: ((y - pl.y) / d) * s, rot: rand(0, 6), vr: rand(-0.25, 0.25), size: rand(26, 60) * big, life: rand(80, 130), max: 130, drag: 0.985 });
       }
     }
     pl.gone = true;
@@ -429,9 +436,11 @@ export class Game {
     // 붙어 있던 슬라임 · 외계인 · UFO 는 폭풍에 휩쓸려 사방으로 빙글빙글 날아간다
     for (const e of this.enemies) {
       if (e.dead || (!last && e.pl !== pl)) continue;
-      const dx = e.position.x - pl.x, dy = e.position.y - pl.y, d = len(dx, dy) || 1, s = rand(9, 16);
-      e.game.r *= 1.6; // 카메라가 멀리 빠져 있어서 크게 — 빙글빙글 날아가는 게 잘 보이게
-      e.flung = { vx: (dx / d) * s + rand(-3, 3), vy: (dy / d) * s + rand(-3, 3) - 4, vr: rand(-0.35, 0.35), born: this.time };
+      // 후폭풍: 행성 중심에서 바깥으로 확 밀려나 쓸려 간다 (살짝 비스듬히 + 적당한 공중제비)
+      const dx = e.position.x - pl.x, dy = e.position.y - pl.y, d = len(dx, dy) || 1, ux = dx / d, uy = dy / d;
+      const s = rand(17, 24) * (e.orbit ? 0.8 : 1), side = rand(-0.25, 0.25);
+      e.game.r *= 1.6; // 카메라가 멀리 빠져 있어서 크게 — 날아가는 게 잘 보이게
+      e.flung = { vx: (ux - uy * side) * s, vy: (uy + ux * side) * s, vr: (Math.random() < 0.5 ? -1 : 1) * rand(0.05, 0.09), born: this.time, delay: rand(0, 70), s0: s, ux, uy };
       e.game.hitFlash = 1;
       this._killEnemy(e, true);
     }
@@ -520,11 +529,16 @@ export class Game {
       const d = e.game, pl = e.pl || this.planet;
       if (e.flung) {
         const f = e.flung, ts = this._ts || 1;
-        e.position.x += f.vx * ts; e.position.y += f.vy * ts; e.angle += f.vr * ts;
-        const dmp = Math.pow(0.99, ts); f.vx *= dmp; f.vy = f.vy * dmp + 0.04 * ts;
-        d.hitFlash = 0.3 + 0.2 * Math.sin(t / 60);
-        if (Math.random() < 0.35 * ts) this.particles.push({ type: 'circle', x: e.position.x, y: e.position.y, vx: 0, vy: 0, size: rand(3, 7), life: 18, max: 18, color: d.look?.color || '#B8F06A' });
-        if (t - f.born > 2600) e.flung = null;
+        d.hitFlash = 0;
+        if (t - f.born < f.delay) continue; // 폭풍이 닿는 순간까지 아주 잠깐
+        // 처음엔 확 밀려나고 점점 느려진다 (바람에 쓸려 가는 느낌) — 회전도 속도에 비례해서 잦아든다
+        e.position.x += f.vx * ts; e.position.y += f.vy * ts;
+        const sp = len(f.vx, f.vy);
+        e.angle += f.vr * ts * (0.35 + 0.65 * Math.min(1, sp / f.s0));
+        const dmp = Math.pow(0.975, ts); f.vx *= dmp; f.vy *= dmp;
+        // 뒤로 흩날리는 먼지
+        if (sp > 4 && Math.random() < 0.3 * ts) this.particles.push({ type: 'circle', x: e.position.x - f.vx * 2, y: e.position.y - f.vy * 2, vx: f.vx * 0.15 + rand(-1, 1), vy: f.vy * 0.15 + rand(-1, 1), size: rand(4, 9), life: 22, max: 22, color: 'rgba(255,240,220,.7)', drag: 0.9 });
+        if (t - f.born > 2800) e.flung = null;
         continue;
       }
       d.hitFlash = Math.max(0, d.hitFlash - 0.08);
@@ -574,6 +588,8 @@ export class Game {
     const sl = this.stage.sling;
     const p = this._makeProjectile(sl.x, sl.y, st, { x: Math.cos(ang) * speed, y: Math.sin(ang) * speed });
     this._skinLaunch(p, st);
+    const v = capLaunch({ vx: p.vx, vy: p.vy }, this._world()); // 하늘 천장 — 미리보기와 같은 값
+    p.vx = v.vx; p.vy = v.vy;
     this.shotsLeft--;
     this.actors?.shift();
     this.bubble = null;
@@ -1115,7 +1131,7 @@ export class Game {
     const f = clamp(len(this.pull.x, this.pull.y) / MAX_PULL, 0, 1);
     const speed = LAUNCH_SPEED * f * st.speedMult;
     const ang = Math.atan2(-this.pull.y, -this.pull.x);
-    const world = { sling: this.stage.sling, home: h, planets: this.planets, walls: this.walls };
+    const world = this._world();
     this._pvItems = this.items.filter((i) => i.alive && (i.type === 'boost' || i.type === 'grow')); // 매번 새로 — 지난 스테이지 아이템이 남지 않게
     const base = { every: 3, maxSteps: 800, surfR: (a, k) => this._surfR(a, this.planets[k]), items: this._pvItems };
     const id = st.char.id, mods = st.mods, minStep = Math.ceil(AUTO_MIN_AGE / BASE_DT);
@@ -1140,7 +1156,8 @@ export class Game {
       }
       return cond ? cond(b, i) : false;
     };
-    const R = simulate(world, Math.cos(ang) * speed * v0, Math.sin(ang) * speed * v0, { ...base, r: st.r, onStep, body, shield });
+    const v = capLaunch({ vx: Math.cos(ang) * speed * v0, vy: Math.sin(ang) * speed * v0 }, world);
+    const R = simulate(world, v.vx, v.vy, { ...base, r: st.r, onStep, body, shield });
     const pv = { pts: R.pts, hit: R.hit, bounces: [...R.bounces], blockAt: R.blockAt, box: R.box, skill: null, color: st.char.color, bats: null };
     if (batAt) {
       const { tp } = batAt, dx = tp.x - batAt.x, dy = tp.y - batAt.y, d = len(dx, dy), sp = len(batAt.vx, batAt.vy) || 1;
@@ -1425,6 +1442,21 @@ export class Game {
 
   _drawEnemy(ctx, e, t) {
     const d = e.game, { x, y } = e.position;
+    if (e.flung) {
+      // 후폭풍 바람 줄기: 날아가는 반대쪽으로 길게 (빠를수록 길고 진하게)
+      const f = e.flung, sp = len(f.vx, f.vy), k = Math.min(1, sp / f.s0);
+      if (k > 0.15) {
+        const ux = f.vx / (sp || 1), uy = f.vy / (sp || 1), nx = -uy, ny = ux;
+        ctx.save(); ctx.lineCap = 'round';
+        for (let i = -2; i <= 2; i++) {
+          const o = i * d.r * 0.45, L = d.r * (2.2 + 2.6 * k) * (1 - Math.abs(i) * 0.18), ph = ((t / 90 + i * 0.37) % 1 + 1) % 1;
+          const sx = x + nx * o - ux * d.r * (0.6 + ph * 0.5), sy = y + ny * o - uy * d.r * (0.6 + ph * 0.5);
+          ctx.strokeStyle = `rgba(255,245,225,${0.55 * k * (1 - ph * 0.6)})`; ctx.lineWidth = d.r * 0.16 * (1 - Math.abs(i) * 0.2);
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - ux * L, sy - uy * L); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
     if (!drawAlienSprite(ctx, e, t)) {
       ctx.fillStyle = d.look?.color || ALIENS[d.type].color;
       ctx.beginPath(); ctx.arc(x, y, d.r, 0, TAU); ctx.fill();

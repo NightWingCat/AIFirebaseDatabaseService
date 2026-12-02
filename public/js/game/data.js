@@ -270,13 +270,13 @@ export const ALIEN_LOOKS = {
   ], idle: 'idle', hit: 'dance' },
   drone: { anchor: 'center', w: 3.6, variants: [
     { rig: 'ufo', skins: ['ufo_0'], color: '#7FC8FF' }, { rig: 'ufo', skins: ['ufo_1'], color: '#FF6B5A' }, { rig: 'ufo', skins: ['ufo_2'], color: '#9BE86B' },
-  ], idle: 'idle', die: 'crush' },
+  ], idle: 'idle', die: 'crush', hurt: 'crush' },
   robot: { anchor: 'bottom', h: 4.6, variants: [
     { rig: 'thief_orange', color: '#FF9A3D' }, { rig: 'thief_pink', color: '#FF6BC8' }, { rig: 'thief_red', color: '#FF4A4A' },
-  ], idle: 'idle', hit: 'surprise' },
+  ], idle: 'idle', hit: 'surprise', hurt: 'surprise' },
   boss: { anchor: 'bottom', h: 3.1, variants: [
     { rig: 'villain', skins: ['pirate'], color: '#FF5AA8' }, { rig: 'villain', skins: ['mechanic'], color: '#7FE3FF' },
-  ], idle: '01_trash/idle', hit: '01_trash/hit', angry: '01_trash/idle_angry' },
+  ], idle: '01_trash/idle', hit: '01_trash/hit', angry: '01_trash/idle_angry', hurt: '02_cutsecne/cry' },
 };
 // 챕터마다 슬라임 색 · UFO 종류가 바뀐다 (3챕터 기계 요새는 쓰레기 로봇 드론)
 export function alienVariant(kind, chapter, n) {

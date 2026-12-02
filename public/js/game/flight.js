@@ -13,10 +13,24 @@ export const HIT_UNIT = 125;     // 아이템 없이 기본 능력치로 행성�
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// 발사 각도(도, 위쪽 +) · 당김 비율 → 속도
-export function launchVel(deg, f, speedMult = 1) {
+// 하늘 천장: 아무리 세게 · 높이 쏴도 포물선 꼭대기가 이 높이를 넘지 않는다 (화면 밖으로 사라져 안 내려오는 일 방지)
+//  가장 높은 행성 꼭대기보다 넉넉히 위, 그리고 새총에서 최대 2100px 위
+export function skyCeil(world) {
+  let top = Infinity;
+  for (const q of planetsOf(world)) top = Math.min(top, q.y - q.R);
+  return Math.min(world.sling.y - 2100, top - 700);
+}
+// 위로 향한 속도를 줄여 꼭대기가 천장에 닿게 (옆 속도는 그대로)
+export function capLaunch(v, world) {
+  const h = world.sling.y - skyCeil(world), vmax = Math.sqrt(2 * GRAV * h) - GRAV / 2;
+  if (v.vy < -vmax) v.vy = -vmax;
+  return v;
+}
+// 발사 각도(도, 위쪽 +) · 당김 비율 → 속도 (world 를 주면 천장까지 반영)
+export function launchVel(deg, f, speedMult = 1, world = null) {
   const a = (deg * Math.PI) / 180, s = LAUNCH_SPEED * f * speedMult;
-  return { vx: Math.cos(a) * s, vy: -Math.sin(a) * s };
+  const v = { vx: Math.cos(a) * s, vy: -Math.sin(a) * s };
+  return world ? capLaunch(v, world) : v;
 }
 
 // 행성 여러 개 — world.planets 배열 (예전 world.planet 하나도 받는다)

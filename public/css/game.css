@@ -46,6 +46,25 @@ button small { font-weight: 700; opacity: .8; font-size: 12px; }
 .skill-btn { position: absolute; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); width: 92px; height: 92px; border-radius: 50%; flex-direction: column; font-size: 18px; background: #FF8A3D; color: #fff; border-color: #C9551A; box-shadow: 0 4px 0 #C9551A; animation: pulse 0.9s infinite; }
 .skill-btn small { font-size: 10px; }
 @keyframes pulse { 50% { transform: scale(1.06); } }
+/* 오른쪽 아래: 장전된 캐릭터의 카드 · 합계 버프 */
+.buffs { position: absolute; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: min(300px, 46vw); padding: 10px 12px; border-radius: 16px;
+  background: rgba(20, 14, 40, .72); color: #fff; font-size: 12px; pointer-events: none; backdrop-filter: blur(4px); box-shadow: 0 0 0 2px rgba(255, 255, 255, .12); }
+.buffs.pop { animation: bfPop .38s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes bfPop { 0% { transform: translateY(16px) scale(.92); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.bf-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 800; margin-bottom: 6px; }
+.bf-head b { font-size: 14px; color: #FFE45C; }
+.bf-tag { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 900; }
+.bf-tag.up { background: #2E9E5B; } .bf-tag.down { background: #D8414F; }
+.bf-cards { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.bf-card { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px 2px 3px; border-radius: 999px; background: rgba(255, 255, 255, .12); font-weight: 800; }
+.bf-card i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 6px; background: var(--blue); }
+.bf-card.scale i { background: var(--green); } .bf-card.power i { background: var(--red); }
+.bf-card i svg { width: 12px; height: 12px; color: #fff; }
+.bf-card em { font-style: normal; font-size: 10px; opacity: .7; } .bf-card b { color: #FFE45C; }
+.bf-none { opacity: .6; font-weight: 700; }
+.bf-total { display: flex; flex-wrap: wrap; gap: 3px 10px; font-weight: 900; }
+.bf-total .up { color: #7CF0A0; } .bf-total .down { color: #FF7A86; }
+@media (max-width: 640px) { .buffs { font-size: 11px; padding: 8px 10px; width: min(250px, 62vw); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); } }
 .toast { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); background: rgba(46, 33, 28, .85); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; }
 
 /* 오버레이 */
