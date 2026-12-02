@@ -350,6 +350,76 @@ export function drawMeteor(ctx, m, t) {
   ctx.restore();
 }
 
+// ── 벽: 방어막(행성을 감싼 분홍 호) · 방벽(빨간 전기 울타리) · 쿠션(민트 범퍼, 맞으면 출렁) ──
+export function drawWalls(ctx, walls, pl, t, S = 1) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const w of walls) {
+    const hit = Math.max(0, 1 - (t - w.hitAt) / 260);
+    if (w.type === 'shield') {
+      if (pl.gone) continue;
+      const fl = 0.75 + 0.25 * Math.sin(t / 90 + w.a0 * 3);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255, 70, 140, ${0.22 * fl + 0.3 * hit})`; ctx.lineWidth = w.th * 2.4;
+      ctx.beginPath(); ctx.arc(pl.x, pl.y, w.r, w.a0, w.a1); ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 150, 200, ${0.75 * fl + 0.25 * hit})`; ctx.lineWidth = w.th * 0.7;
+      ctx.beginPath(); ctx.arc(pl.x, pl.y, w.r, w.a0, w.a1); ctx.stroke();
+      // 육각 무늬 느낌의 점선
+      ctx.setLineDash([6, 18]); ctx.lineDashOffset = -t / 30;
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(pl.x, pl.y, w.r, w.a0, w.a1); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalCompositeOperation = 'source-over';
+      for (const a of [w.a0, w.a1]) pylon(ctx, pl.x + Math.cos(a) * w.r, pl.y + Math.sin(a) * w.r, '#FF4A8A', t);
+      continue;
+    }
+    const ex = w.x2 - w.x1, ey = w.y2 - w.y1, L = Math.hypot(ex, ey) || 1, nx = -ey / L, ny = ex / L;
+    if (w.type === 'wall') {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255, 60, 60, ${0.25 + 0.3 * hit})`; ctx.lineWidth = w.th * 2.2;
+      ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
+      // 지지직 전기 줄 3가닥
+      for (let k = 0; k < 3; k++) {
+        ctx.strokeStyle = k === 1 ? 'rgba(255,240,240,.9)' : 'rgba(255,90,90,.8)'; ctx.lineWidth = k === 1 ? 3 : 2;
+        ctx.beginPath();
+        const n = Math.max(4, Math.round(L / 40));
+        for (let i = 0; i <= n; i++) {
+          const u = i / n, j = (i === 0 || i === n) ? 0 : Math.sin(t / 40 + i * 2.3 + k * 1.7) * 7;
+          const x = w.x1 + ex * u + nx * ((k - 1) * 8 + j), y = w.y1 + ey * u + ny * ((k - 1) * 8 + j);
+          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      pylon(ctx, w.x1, w.y1, '#FF4A4A', t); pylon(ctx, w.x2, w.y2, '#FF4A4A', t);
+      continue;
+    }
+    // cushion — 맞으면 법선 방향으로 출렁
+    const wob = hit * Math.sin((t - w.hitAt) / 22) * 12;
+    const mx = (w.x1 + w.x2) / 2 + nx * wob, my = (w.y1 + w.y2) / 2 + ny * wob;
+    const path = () => { ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.quadraticCurveTo(mx * 2 - (w.x1 + w.x2) / 2, my * 2 - (w.y1 + w.y2) / 2, w.x2, w.y2); };
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(90, 255, 210, ${0.18 + 0.4 * hit})`; ctx.lineWidth = w.th * 2.6; path(); ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = '#1E8C78'; ctx.lineWidth = w.th + 6; path(); ctx.stroke();
+    ctx.strokeStyle = hit > 0.3 ? '#E8FFF8' : '#5EEBC8'; ctx.lineWidth = w.th; path(); ctx.stroke();
+    ctx.setLineDash([18, 16]); ctx.lineDashOffset = -t / 25;
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = w.th * 0.22; path(); ctx.stroke();
+    ctx.setLineDash([]);
+    for (const [x, y] of [[w.x1, w.y1], [w.x2, w.y2]]) {
+      ctx.fillStyle = '#E8FFF8'; ctx.beginPath(); ctx.arc(x, y, w.th * 0.62, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#1E8C78'; ctx.beginPath(); ctx.arc(x, y, w.th * 0.32, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.restore();
+  void S;
+}
+function pylon(ctx, x, y, col, t) {
+  ctx.fillStyle = '#2A2340'; ctx.beginPath(); ctx.arc(x, y, 17, 0, TAU); ctx.fill();
+  ctx.fillStyle = col; ctx.globalAlpha = 0.6 + 0.4 * Math.sin(t / 120 + x); ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
 // ── 이펙트 (월드 좌표). tk: 글자 크기 배율 (줌아웃해도 읽히게) ──
 export function drawFx(ctx, ps, tk = 1) {
   for (const p of ps) {
