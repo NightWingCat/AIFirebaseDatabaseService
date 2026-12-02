@@ -575,7 +575,7 @@ function renderBuffs(charId) {
   box.innerHTML = `
     <div class="bf-head"><b>${ch?.name || charId}</b> 장전 · 카드 ${n}장
       ${up ? `<span class="bf-tag up">▲ 버프 ${up}</span>` : ''}${down ? `<span class="bf-tag down">▼ 디버프 ${down}</span>` : ''}</div>
-    ${skinBlock(charId)}
+    <div class="bf-body">${skinBlock(charId)}
     ${n ? `<div class="bf-cards">${cards.map(({ id, k, c, fx }) => `
       <div class="mcard ${c.group}${c.rare ? ' rare' : ''}${fx.some((f) => f.v < 0) ? ' debuff' : ''}" title="${c.name} — ${c.desc}">
         <span class="mic">${cardIcon(id)}</span>
@@ -583,7 +583,8 @@ function renderBuffs(charId) {
         <b>${c.name}</b>
         ${fx.map((f) => `<em class="${f.v > 0 ? 'up' : 'down'}">${f.v > 0 ? '▲' : '▼'} ${f.label} ${f.v > 0 ? '+' : '−'}${f.f(Math.abs(f.v))}</em>`).join('')}
         ${k > 1 ? `<span class="mx">×${k}</span>` : ''}
-      </div>`).join('')}</div>` : '<div class="bf-none">아직 받은 카드가 없어요</div>'}`;
+      </div>`).join('')}</div>` : '<div class="bf-none">아직 받은 카드가 없어요</div>'}</div>`;
+  box.classList.toggle('has-skin', !!box.querySelector('.bf-skin'));
   if (ch) box.style.setProperty('--cc', ch.color);
   // 썸네일은 한 장면만 (플레이 중 계속 그리지 않게) — 스킨 이미지가 늦게 오면 한두 번 더
   const lookOf = (id) => SKIN[pl.equipped[id]] || SKIN[`${id}_normal`];
@@ -610,22 +611,38 @@ function skinBlock(charId) {
     <canvas width="96" height="96" data-skin="${s.id}"></canvas>
     <div class="bs-body">
       <div class="bs-top"><span class="bs-grade">${g.name}</span><b>${esc(s.name)}</b><span class="bs-lv">Lv.${sk.level}</span></div>
-      ${lines.map((f) => `<div class="bs-fx"><i>${f.icon}</i><span><b>${esc(f.name)}</b> ${esc(f.desc)}</span></div>`).join('')}
+      ${lines.map((f) => `<div class="bs-fx" title="${esc(f.desc)}"><i>${f.icon}</i><span><b>${esc(f.name)}</b> <span class="d">${esc(f.desc)}</span></span></div>`).join('')}
       ${stats.length ? `<div class="bs-stat">${stats.join(' · ')}</div>` : ''}
     </div></div>`;
 }
 // 카드 현황 패널은 새총 발밑 오른쪽(⟳ 교체 버튼 옆)을 따라다닌다 — 화면 가장자리에선 16px 여백을 두고 멈춤
 let bfSize = null, bfAt = '';
-function placeBuffs(sx, sy) {
+function placeBuffs(sx, sy, avoid) {
   const box = $('buffs');
   if (!box || box.hidden) return;
   box.classList.toggle('away', !!game.pull || game.state !== 'aiming'); // 당기는 동안엔 비켜 준다 (취소 안내가 보이게)
   const host = box.offsetParent;
   if (!host) return;
-  if (!bfSize) bfSize = { w: box.offsetWidth, h: box.offsetHeight };
-  const m = 16, narrow = host.clientWidth <= 640;
-  const L = Math.round(Math.max(m, Math.min(host.clientWidth - bfSize.w - m, sx + 6)));
-  const T = Math.round(Math.max(130, Math.min(host.clientHeight - bfSize.h - (narrow ? 64 : m), sy + 20)));
+  const W = host.clientWidth, H = host.clientHeight;
+  if (!bfSize || bfSize.W !== W || bfSize.H !== H) { bfSize = { w: box.offsetWidth, h: box.offsetHeight, W, H }; bfAt = ''; } // 화면 크기가 바뀌면 다시 잰다
+  const { w, h } = bfSize;
+  const m = 16, narrow = W <= 640, minT = 130, maxT = H - h - (narrow ? 64 : m);
+  const clampX = (x) => Math.max(m, Math.min(W - w - m, x));
+  const clampY = (y) => Math.max(minT, Math.min(maxT, y));
+  // 피해야 할 새총 영역 (캐릭터 머리 ~ 발판, 좌우 반폭)
+  const half = avoid?.half ?? 60, top = avoid?.top ?? sy - 200;
+  const sling = { l: sx - half, r: sx + half, t: top, b: sy + 8 };
+  const hits = (L, T) => L < sling.r && L + w > sling.l && T < sling.b && T + h > sling.t;
+  // 1) 발밑 오른쪽(교체 버튼 옆) → 2) 같은 높이에서 새총 오른쪽으로 비켜서 → 3) 새총 위쪽 → 4) 화면 왼쪽 위 빈자리
+  const cands = [
+    [clampX(sx + 6), clampY(sy + 20)],
+    [clampX(sling.r + 14), clampY(sy + 20)],
+    [clampX(sling.r + 14), clampY(sy - h + 8)],
+    [clampX(sx - w / 2), clampY(sling.t - h - 12)],
+    [m, minT],
+  ];
+  const [L0, T0] = cands.find(([L, T]) => !hits(L, T)) || cands[1];
+  const L = Math.round(L0), T = Math.round(T0);
   const at = `${L},${T}`;
   if (at === bfAt) return;
   bfAt = at;

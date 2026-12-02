@@ -1546,7 +1546,12 @@ export class Game {
     }
     drawSlingFront(ctx, sl, gy, lp);
     // 화면 위 새총 발밑 위치를 알려 준다 (카드 현황 패널이 새총 곁을 따라다니게 — 흔들림은 빼고)
-    this.hooks.onSling?.((sl.x - this.cam.x) * S + V.cw / 2, (gy - this.cam.y) * S + V.ch / 2);
+    // 패널이 피해야 할 영역: 새총 + 올라탄 캐릭터 (화면 좌표의 위쪽 끝 · 반폭)
+    {
+      const rr = this.projStats(this.charId).r, top = Math.min(sl.y - rr * 1.5, gy - 150);
+      this.hooks.onSling?.((sl.x - this.cam.x) * S + V.cw / 2, (gy - this.cam.y) * S + V.ch / 2,
+        { top: (top - this.cam.y) * S + V.ch / 2, half: Math.max(rr * 1.3, 48) * S });
+    }
 
     drawFx(ctx, this.particles, tk);
     if (this.bubble && bubbleAt && !drawBubble(ctx, this.bubble, bubbleAt.x, bubbleAt.y, t, S)) this.bubble = null;

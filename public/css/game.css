@@ -308,8 +308,14 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 @keyframes ruDrop { from { transform: translateY(-34px); } }
 .ru-foot { margin-top: 8px; font-size: 12px; font-weight: 700; color: rgba(255, 255, 255, .8); text-align: center; }
 
-/* 새총 곁 패널: 장착 스킨 효과 (노말 제외) */
-.bf-skin { --gc: #4AACFF; display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 4px; padding: 7px 8px; border-radius: 12px;
+/* 새총 곁 패널: 장착 스킨 효과 (노말 제외) — 넓은 화면에선 카드 옆에 나란히 (세로로 길어져 새총을 가리지 않게) */
+.buffs.has-skin { max-width: min(540px, 62vw); }
+.bf-body { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; }
+.bf-body > .bf-cards { flex: 1 1 90px; padding-top: 10px; }
+.bf-body > .bf-none { flex: 1 1 90px; align-self: center; }
+.bf-skin { flex: 0 1 236px; }
+.bs-fx span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bf-skin { --gc: #4AACFF; display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 0; padding: 7px 8px; border-radius: 12px;
   background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 2px var(--gc); }
 .bf-skin canvas { flex: none; width: 48px; height: 48px; border-radius: 10px; background: radial-gradient(circle at 50% 60%, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04)); }
 .bs-body { min-width: 0; display: grid; gap: 3px; }
@@ -321,3 +327,12 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 .bs-fx i { font-style: normal; flex: none; }
 .bs-fx b { color: #FFE45C; }
 .bs-stat { font-size: 10.5px; font-weight: 800; color: #8FF0A8; }
+@media (max-width: 640px) { .buffs.has-skin { max-width: 72vw; } .bf-skin { flex-basis: 100%; } }
+/* 좁은 화면: 패널을 납작하게 — 카드 그림 · 스킨 효과 설명은 빼고 이름과 수치만 */
+@media (max-width: 640px) {
+  .mcard { width: 70px; padding-top: 12px; }
+  .mcard .mart { display: none; }
+  .bf-skin canvas { width: 36px; height: 36px; }
+  .bs-fx .d { display: none; }
+  .bf-cards { gap: 10px 5px; }
+}
