@@ -332,7 +332,7 @@ function showCards(bonus, gold, res) {
       sfx('card');
       picked = { c, char, el: b };
       for (const x of box.children) x.classList.toggle('picked', x === b);
-      for (const pc of $('mods-line').querySelectorAll('.pc')) pc.classList.toggle('target', c.global || pc.dataset.id === char);
+      previewParty(c, char);
       box.classList.add('has-pick');
       const btn = $('card-confirm');
       btn.disabled = false;
@@ -422,43 +422,64 @@ function fadeTo(next) {
     setTimeout(() => f.classList.remove('on'), 120);
   }, 480);
 }
-// 카드 고르기 아래: 캐릭터별 카드 현황 (작게) — 누구 카드를 고를지 판단용
-//  [얼굴] 로비 3장 · 공격 +40% 크기 +25%   ← 이번에 받을 수 있는 캐릭터는 테두리, 고른 카드의 주인은 강조
-const SHORT = { atk: '공격', scale: '크기', crit: '치명', critMult: '치명배율', speed: '속도', skill: '스킬', skillUses: '스킬횟수', pierce: '관통', shockwave: '충격파', cocoSplit: '분열', papaBlast: '폭발', lobiDash: '돌진', mamaBoost: '부스터' };
+// 카드 고르기 아래 별도 프레임: 캐릭터별 카드 현황 — 누구 카드를 고를지 판단용
+//  얼굴 · 카드 수 · 받은 카드 아이콘(×k) · 합계 강화 · [이번 후보 / 카드 부족] · 고른 카드를 받으면 어떻게 바뀌는지 미리보기
+let partyCtx = null;
+function partyStats(per) {
+  return BUFF_STATS.filter(([k]) => k !== 'extraShots' && Math.abs(per[k] || 0) > 1e-6).map(([k, label, f]) => ({ k, label, v: per[k], f }));
+}
+const statTxt = (s, v = s.v) => { const t = s.f(Math.abs(v)); return t.startsWith('×') ? t : `${v < 0 ? '−' : '+'}${t}`; };
 function renderParty(picks) {
-  const box = $('mods-line');
+  const box = $('party');
   const offered = new Set(picks.flatMap(({ card, char }) => (card.global ? CHARACTERS.map((c) => c.id) : [char])));
-  const nOf = (id) => run.cards.filter((e) => e.split('@')[1] === id).length;
+  const byChar = {};
+  for (const e of run.cards) { const [id, ch] = e.split('@'); if (ch) ((byChar[ch] ||= new Map()).set(id, ((byChar[ch].get(id)) || 0) + 1)); }
   const glob = run.cards.filter((e) => !e.includes('@')).length;
-  const counts = CHARACTERS.map((c) => nOf(c.id)), lo = Math.min(...counts), uneven = lo < Math.max(...counts);
-  box.innerHTML = '';
-  box.className = 'party';
+  const counts = CHARACTERS.map((c) => [...(byChar[c.id]?.values() || [])].reduce((a, b) => a + b, 0));
+  const lo = Math.min(...counts), uneven = lo < Math.max(...counts);
+  box.innerHTML = `<div class="pf-head"><b>캐릭터별 카드 현황</b><span>테두리 = 이번에 받을 수 있는 캐릭터 · 카드를 고르면 바뀌는 능력치가 미리 보여요</span>${glob ? `<em>모두에게: 추가 장전 ×${glob}</em>` : ''}</div><div class="pf-grid"></div>`;
+  const grid = box.querySelector('.pf-grid');
   CHARACTERS.forEach((c, i) => {
     const per = run.mods.per?.[c.id] || {};
-    const tops = BUFF_STATS.filter(([k]) => SHORT[k] && (per[k] || 0) > 1e-6)
-      .map(([k, , f]) => { const t = f(per[k]); return { k, v: per[k], t: `${SHORT[k]} ${t.startsWith('×') ? t : `+${t}`}` }; })
-      .sort((a, b) => b.v - a.v).slice(0, 2);
+    const sk = SKIN[pl.equipped[c.id]], g = sk && sk.grade !== 'normal' ? GRADE[sk.grade] : null;
     const el = document.createElement('div');
-    el.className = `pc${offered.has(c.id) ? ' offer' : ''}`;
+    el.className = `pf-col${offered.has(c.id) ? ' offer' : ''}`;
     el.dataset.id = c.id;
     el.style.setProperty('--cc', c.color);
-    el.title = tops.length ? tops.map((x) => x.t).join(' · ') : '아직 받은 카드 없음';
-    el.innerHTML = `<canvas width="56" height="56"></canvas><div><b></b> <span class="n"></span><small></small></div>`;
-    el.querySelector('b').textContent = c.name;
-    el.querySelector('.n').textContent = `${counts[i]}장`;
-    el.querySelector('small').textContent = tops.length ? tops.map((x) => x.t).join(' · ') : (uneven && counts[i] === lo ? '카드 부족' : '');
-    if (!tops.length && uneven && counts[i] === lo) el.classList.add('low');
-    box.append(el);
+    const stats = partyStats(per);
+    const cards = [...(byChar[c.id] || new Map())];
+    el.innerHTML = `
+      <div class="pf-top"><canvas width="80" height="80"></canvas>
+        <div><b>${c.name}</b><span class="pf-n">카드 ${counts[i]}장</span>${g ? `<span class="pf-g" style="--gc:${g.color}">${g.name}</span>` : ''}</div>
+        ${offered.has(c.id) ? '<span class="pf-tag offer">이번 후보</span>' : ''}${uneven && counts[i] === lo ? '<span class="pf-tag low">카드 부족</span>' : ''}
+      </div>
+      <div class="pf-icons">${cards.length ? cards.map(([id, k]) => `<span class="pf-ic ${CARD[id]?.group || ''}" title="${CARD[id]?.name || id}">${cardIcon(id)}${k > 1 ? `<i>×${k}</i>` : ''}</span>`).join('') : ''}</div>
+      <ul class="pf-stats">${stats.length ? stats.map((s) => `<li data-k="${s.k}"><span>${s.label}</span><b>${statTxt(s)}</b></li>`).join('') : '<li class="none">아직 받은 카드가 없어요</li>'}</ul>
+      <div class="pf-preview"></div>`;
+    grid.append(el);
     const cv = el.querySelector('canvas');
-    const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, 56, 56); drawCocobiFit(x, SKIN[pl.equipped[c.id]] || SKIN[`${c.id}_normal`], 56, 56, { time: 400 }); };
+    const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, 80, 80); drawCocobiFit(x, sk || SKIN[`${c.id}_normal`], 80, 80, { time: 400 }); };
     paint(); setTimeout(paint, 300);
   });
-  if (glob) {
-    const g = document.createElement('div'); g.className = 'pc all';
-    g.innerHTML = '<div><b>모두</b> <span class="n"></span></div>';
-    g.querySelector('.n').textContent = `${glob}장`;
-    g.title = '모두에게 적용되는 카드 (추가 장전)';
-    box.append(g);
+  partyCtx = { byChar };
+}
+// 카드를 고르면: 그 카드의 주인 칸에 "받으면 이렇게 바뀐다" 미리보기
+function previewParty(card, char) {
+  const box = $('party');
+  for (const col of box.querySelectorAll('.pf-col')) {
+    const id = col.dataset.id, hit = card.global || id === char;
+    col.classList.toggle('target', hit);
+    const pv = col.querySelector('.pf-preview');
+    pv.innerHTML = '';
+    if (!hit) continue;
+    if (card.global) { pv.innerHTML = `<b>선택하면</b> 모두 ${card.desc}`; continue; }
+    const before = run.mods.per?.[id] || {};
+    const m = structuredClone(run.mods);
+    applyCard(m, card.id, id);
+    const after = m.per?.[id] || {};
+    const diff = BUFF_STATS.filter(([k]) => Math.abs((after[k] || 0) - (before[k] || 0)) > 1e-6)
+      .map(([k, label, f]) => { const s = { f }; const a = before[k] || 0, b = after[k] || 0; return `<span>${label} ${a ? `${statTxt(s, a)} → ` : ''}<b>${statTxt(s, b)}</b></span>`; });
+    pv.innerHTML = `<b>선택하면</b> ${diff.join(' ')}`;
   }
 }
 // 보유 강화 요약 — 캐릭터별로 묶어서

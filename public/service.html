@@ -67,8 +67,10 @@
         <p class="hint">강화 카드를 하나 골라 다음 스테이지로! (카드에 그려진 캐릭터만 강해져요)</p>
         <div id="cards" class="cards"></div>
         <button id="card-confirm" class="primary card-confirm" data-sfx="card" disabled>카드를 골라 주세요</button>
-        <div class="mods" id="mods-line"></div>
+        <div class="mods" id="mods-line" hidden></div>
       </div>
+      <!-- 카드 고르기 아래 별도 프레임: 캐릭터별 카드 현황 (누구 카드를 고를지 판단용) -->
+      <div id="party" class="party-frame"></div>
     </section>
 
     <section id="ov-result" class="overlay" hidden>

@@ -337,15 +337,62 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
   .bf-cards { gap: 10px 5px; }
 }
 
-/* 카드 고르기 아래: 캐릭터별 카드 현황 (미니) */
-.party { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 14px; }
-.party .pc { --cc: var(--brown); display: flex; align-items: center; gap: 5px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--cream-2);
-  box-shadow: inset 0 0 0 1.5px var(--line-strong); font-size: 12px; line-height: 1.15; color: var(--ink); opacity: .62; transition: transform .15s, opacity .15s, box-shadow .15s; }
-.party .pc.offer { opacity: 1; box-shadow: inset 0 0 0 2px var(--cc); }
-.party .pc.target { opacity: 1; transform: translateY(-2px) scale(1.05); box-shadow: inset 0 0 0 2px var(--cc), 0 0 0 3px color-mix(in srgb, var(--cc) 30%, transparent); }
-.party .pc canvas { width: 28px; height: 28px; flex: none; }
-.party .pc b { font-weight: 900; }
-.party .pc .n { font-family: Nunito, sans-serif; font-weight: 900; color: var(--cc); }
-.party .pc small { display: block; font-size: 10.5px; font-weight: 700; color: var(--ink-subtle); white-space: nowrap; }
-.party .pc.low small { color: #D8414F; }
-.party .pc.all { padding-left: 10px; opacity: .8; }
+/* 카드 고르기: 위쪽 카드 창 + 아래 별도 프레임(캐릭터별 카드 현황) — 둘이 한 화면에 들어오게 살짝 위로 */
+#ov-cards { align-content: safe center; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+#ov-cards > .panel { padding: 18px 24px 18px; }
+#ov-cards .clear-stars { margin: 6px 0 2px; }
+#ov-cards .cards { margin-top: 30px; }
+#ov-cards .card { min-height: 0; }
+#ov-cards .card-confirm { margin-top: 12px; }
+.party-frame { width: min(860px, 100%); justify-self: center; padding: 12px 14px 14px; border-radius: 20px; color: #fff;
+  background: rgba(24, 17, 44, .86); box-shadow: 0 0 0 2px rgba(255, 255, 255, .14), 0 14px 40px rgba(0, 0, 0, .3); backdrop-filter: blur(6px); }
+.pf-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.pf-head b { font-size: 14px; color: #FFE45C; }
+.pf-head span { font-size: 11.5px; color: rgba(255, 255, 255, .6); }
+.pf-head em { margin-left: auto; font-style: normal; font-size: 11.5px; font-weight: 800; color: #FFE45C; background: rgba(255, 228, 92, .14); padding: 2px 9px; border-radius: 999px; }
+.pf-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pf-col { --cc: #FFC34A; position: relative; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 9px 9px; border-radius: 14px; background: rgba(255, 255, 255, .06);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .1); opacity: .58; transition: opacity .2s, transform .2s, box-shadow .2s, background .2s; }
+.pf-col.offer { opacity: 1; box-shadow: inset 0 0 0 2px var(--cc); }
+.pf-col.target { opacity: 1; transform: translateY(-3px); background: color-mix(in srgb, var(--cc) 20%, rgba(255, 255, 255, .06)); box-shadow: inset 0 0 0 2.5px var(--cc), 0 0 18px color-mix(in srgb, var(--cc) 45%, transparent); }
+.pf-top { display: flex; align-items: center; gap: 7px; min-height: 40px; }
+.pf-top canvas { width: 40px; height: 40px; flex: none; border-radius: 12px; background: radial-gradient(circle at 50% 65%, rgba(255, 255, 255, .2), rgba(255, 255, 255, .03)); }
+.pf-top > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pf-top b { font-size: 14px; color: var(--cc); }
+.pf-n { font-size: 11.5px; font-weight: 800; color: rgba(255, 255, 255, .85); }
+.pf-g { align-self: flex-start; font-size: 9.5px; font-weight: 900; padding: 0 6px; border-radius: 999px; background: var(--gc); color: #fff; }
+.pf-tag { position: absolute; top: 6px; right: 6px; font-size: 10px; font-weight: 900; padding: 1px 7px; border-radius: 999px; }
+.pf-tag.offer { background: var(--cc); color: #2E211C; }
+.pf-tag.low { top: auto; bottom: 6px; background: #D8414F; color: #fff; }
+.pf-tag.offer + .pf-tag.low { top: 26px; bottom: auto; }
+.pf-icons { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; }
+.pf-ic { position: relative; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; color: #fff; background: var(--blue); }
+.pf-ic.scale { background: var(--green); } .pf-ic.power { background: var(--red); }
+.pf-ic svg { width: 14px; height: 14px; }
+.pf-ic i { position: absolute; right: -6px; top: -6px; font-style: normal; font-size: 9px; font-weight: 900; color: #3A2400; background: #FFE45C; border-radius: 999px; padding: 0 3px; }
+.pf-stats { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 11.5px; }
+.pf-stats li { display: flex; justify-content: space-between; gap: 6px; }
+.pf-stats li span { color: rgba(255, 255, 255, .7); }
+.pf-stats li b { color: #8FF0A8; font-family: Nunito, "Noto Sans KR", sans-serif; font-weight: 900; }
+.pf-stats li.none { color: rgba(255, 255, 255, .45); }
+.pf-preview:empty { display: none; }
+.pf-preview { font-size: 11.5px; line-height: 1.4; padding: 5px 7px; border-radius: 9px; background: rgba(255, 228, 92, .16); color: #fff; }
+.pf-preview > b { color: #FFE45C; margin-right: 2px; }
+.pf-preview span { display: block; } .pf-preview span b { color: #8FF0A8; }
+@media (max-width: 640px) { .pf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pf-head span { display: none; } }
+/* 키가 낮은 화면: 카드 창을 납작하게 — 별 · 카드 그림을 줄여 아래 현황 프레임까지 한 화면에 */
+@media (max-height: 920px) and (min-width: 641px) {
+  #ov-cards { padding-top: 10px; padding-bottom: 10px; gap: 8px; }
+  #ov-cards > .panel { padding: 14px 22px; }
+  #ov-cards h2 { font-size: 21px; margin: 2px 0 4px; }
+  #ov-cards .cstar { width: 110px; gap: 3px; }
+  #ov-cards .cstar .s { font-size: 54px; } #ov-cards .cstar:nth-child(2) .s { font-size: 62px; }
+  #ov-cards .sub { margin-bottom: 2px; } #ov-cards .hint { margin: 2px 0; }
+  #ov-cards .cards { margin-top: 28px; }
+  #ov-cards .card { padding: 40px 12px 12px; gap: 4px; }
+  #ov-cards .card .art canvas { width: auto; height: 104px; margin: 0 auto; }
+  #ov-cards .card b { font-size: 16px; } #ov-cards .card p { font-size: 13px; }
+  #ov-cards .card-confirm { margin-top: 10px; padding: 10px 22px; }
+  .party-frame { padding: 10px 12px 12px; }
+  .pf-head { margin-bottom: 7px; }
+}
