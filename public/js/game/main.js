@@ -13,7 +13,7 @@ import {
   ACH_MEDAL, ALIEN_LOOKS,
 } from './data.js';
 import {
-  watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchDaily, createSlackLinkCode, shareToSlack, skinCount,
+  watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchMyRank, createSlackLinkCode, shareToSlack, skinCount,
   checkpointRun, saveRunState, loadRunState, clearRunState,
 } from './db.js';
 
@@ -143,7 +143,7 @@ $('m-quit').onclick = () => { if (run) endRun('quit'); };
 $('btn-pause').onclick = () => { game.paused = true; refreshMenu(); showMenu(); };
 $('m-logout').onclick = () => logout();
 $('m-skins').onclick = () => openSkins();
-$('m-rank').onclick = () => openRank('daily');
+$('m-rank').onclick = () => openRank('bestScore');
 $('m-ach').onclick = () => openAch();
 $('m-slack').onclick = () => { $('slack-msg').textContent = ''; show('ov-slack'); };
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { refreshMenu(); showMenu(); }));
@@ -826,27 +826,39 @@ $('sk-gacha').onclick = async () => {
 $('gacha-ok').onclick = () => { $('ov-gacha').hidden = true; };
 
 // ── 랭킹 ─────────────────────────────────────────
+// 누적 랭킹 (기간 없음): 상위 10명 + 맨 위에 내 순위
 const RANK_TABS = [
-  { id: 'daily', label: '오늘', val: (r) => `${fmt(r.score)}점 · S${r.stage}` },
-  { id: 'bestStage', label: '최고 스테이지', val: (r) => `STAGE ${r.bestStage}` },
-  { id: 'bestScore', label: '최고 점수', val: (r) => `${fmt(r.bestScore)}점` },
-  { id: 'totalKills', label: '외계인 처치', val: (r) => `${fmt(r.totalKills)}마리` },
-  { id: 'skinRate', label: '스킨 수집률', val: (r) => `${Math.round((r.skinRate || 0) * 100)}% (${r.skinCount}/${SKINS.length})` },
+  { id: 'bestScore', label: '최고 점수', val: (r) => `${fmt(r.bestScore)}점`, mine: () => pl.stats.bestScore },
+  { id: 'bestStage', label: '최고 스테이지', val: (r) => `STAGE ${r.bestStage}`, mine: () => pl.stats.bestStage },
+  { id: 'totalKills', label: '외계인 처치', val: (r) => `${fmt(r.totalKills)}마리`, mine: () => pl.stats.totalKills },
+  { id: 'skinRate', label: '스킨 수집률', val: (r) => `${Math.round((r.skinRate || 0) * 100)}% (${r.skinCount}/${SKINS.length})`,
+    mine: () => Math.round((skinCount(pl) / SKINS.length) * 1000) / 1000 },
 ];
+let rankReq = 0;
 async function openRank(tab) {
   show('ov-rank');
+  const req = ++rankReq; // 탭을 빨리 바꿔도 마지막 것만 그린다
+  const def = RANK_TABS.find((t) => t.id === tab) || RANK_TABS[0];
   const tabs = $('rk-tabs');
   tabs.innerHTML = '';
   for (const t of RANK_TABS) {
-    const b = document.createElement('button'); b.textContent = t.label; b.className = t.id === tab ? 'on' : '';
+    const b = document.createElement('button'); b.textContent = t.label; b.className = t.id === def.id ? 'on' : '';
     b.onclick = () => openRank(t.id); tabs.append(b);
   }
   const list = $('rk-list');
+  let me = $('rk-me');
+  if (!me) { me = document.createElement('div'); me.id = 'rk-me'; me.className = 'rk-me'; list.before(me); }
+  me.innerHTML = '<span class="lb">내 순위</span><b class="no">…</b><span class="nm"></span><span class="val"></span>';
+  me.querySelector('.nm').textContent = pl.name;
   list.innerHTML = '<div class="empty">불러오는 중…</div>';
   try {
-    const rows = tab === 'daily' ? await fetchDaily() : await fetchRankings(tab);
-    const def = RANK_TABS.find((t) => t.id === tab);
-    list.innerHTML = rows.length ? '' : '<div class="empty">아직 기록이 없어요. 첫 번째 수호대가 되어 보세요!</div>';
+    const mv = def.mine();
+    const [rows, myRank] = await Promise.all([fetchRankings(def.id, 10), mv > 0 ? fetchMyRank(def.id, mv) : null]);
+    if (req !== rankReq) return;
+    me.querySelector('.no').textContent = myRank ? `${myRank}위` : '-';
+    me.querySelector('.val').textContent = myRank ? def.val({ ...pl.stats, skinRate: mv, skinCount: skinCount(pl) }) : '아직 기록이 없어요';
+    me.classList.toggle('top', !!myRank && myRank <= 10);
+    list.innerHTML = rows.length ? '<div class="rk-cap">TOP 10</div>' : '<div class="empty">아직 기록이 없어요. 첫 번째 수호대가 되어 보세요!</div>';
     rows.forEach((r, i) => {
       const row = document.createElement('div');
       row.className = `rank-row${r.uid === pl.uid ? ' me' : ''}`;
@@ -855,7 +867,7 @@ async function openRank(tab) {
       row.querySelector('.val').textContent = def.val(r);
       list.append(row);
     });
-  } catch (e) { list.innerHTML = `<div class="empty">랭킹을 불러오지 못했어요 (${e.code || e.message})</div>`; }
+  } catch (e) { if (req === rankReq) list.innerHTML = `<div class="empty">랭킹을 불러오지 못했어요 (${e.code || e.message})</div>`; }
 }
 
 // 카드 선택 직후 중간 저장된 순위 변화 — 위에서 내려오는 미니 리더보드
@@ -869,7 +881,7 @@ function showRankUp(r) {
   const el = document.createElement('div');
   el.className = `rankup${up > 0 || up == null ? ' gain' : ''}`;
   const medal = (n) => ['🥇', '🥈', '🥉'][n - 1] || `${n}`;
-  el.innerHTML = `<div class="ru-head">🏆 오늘 랭킹 <small>중간 저장됨</small></div>
+  el.innerHTML = `<div class="ru-head">🏆 랭킹 · 최고 점수 <small>중간 저장됨</small></div>
     <div class="ru-main"></div><div class="ru-board"></div><div class="ru-foot"></div>`;
   const main = el.querySelector('.ru-main');
   if (up == null) main.innerHTML = `<b class="ru-new">${r.after}위</b><em class="ru-delta">NEW</em><span class="ru-note">랭킹 진입!</span>`;

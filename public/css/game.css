@@ -396,3 +396,14 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
   .party-frame { padding: 10px 12px 12px; }
   .pf-head { margin-bottom: 7px; }
 }
+
+/* 랭킹: 맨 위 내 순위 + TOP 10 */
+.rk-me { display: grid; grid-template-columns: auto 60px 1fr auto; align-items: center; gap: 10px; margin: 4px 0 10px; padding: 12px 14px; border-radius: 14px;
+  background: #FFF3D6; box-shadow: inset 0 0 0 2px #FFC34A; }
+.rk-me .lb { font-size: 12px; font-weight: 900; color: #fff; background: var(--brown); padding: 2px 9px; border-radius: 999px; }
+.rk-me .no { font-family: Nunito, sans-serif; font-size: 22px; font-weight: 900; text-align: center; color: var(--brown-700); }
+.rk-me .nm { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-me .val { font-family: Nunito, "Noto Sans KR", sans-serif; font-weight: 900; }
+.rk-me.top { box-shadow: inset 0 0 0 2px #FFC34A, 0 0 0 3px rgba(255, 195, 74, .3); }
+.rk-cap { font-size: 11px; font-weight: 900; letter-spacing: 2px; color: var(--ink-subtle); padding: 2px 12px 6px; }
+@media (prefers-color-scheme: dark) { .rk-me { background: #4A3520; } .rk-me .no { color: #FFD34A; } .rk-me .nm, .rk-me .val { color: #FFE9B0; } }

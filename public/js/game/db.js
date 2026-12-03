@@ -137,26 +137,12 @@ export async function clearRunState(pl) {
 }
 
 const dailyRef = (uid) => doc(db, 'daily', kstDate(), 'scores', uid);
-async function dailyRank(score) {
-  const c = await getCountFromServer(query(collection(db, 'daily', kstDate(), 'scores'), where('score', '>', score)));
-  return c.data().count + 1;
-}
-// 내 바로 위 / 바로 아래 (오늘 점수)
-async function dailyNeighbors(score, uid) {
-  const col = collection(db, 'daily', kstDate(), 'scores');
-  const [up, down] = await Promise.all([
-    getDocs(query(col, where('score', '>', score), orderBy('score', 'asc'), limit(1))),
-    getDocs(query(col, where('score', '<', score), orderBy('score', 'desc'), limit(1))),
-  ]);
-  const pick = (s) => s.docs.map((d) => d.data()).find((r) => r.uid !== uid) || null;
-  return { above: pick(up), below: pick(down) };
-}
-
 export async function checkpointRun(pl, run) {
   const s = pl.stats;
   const dSnap = await getDoc(dailyRef(pl.uid)).catch(() => null);
   const oldDaily = dSnap?.exists() ? dSnap.data().score || 0 : null;
-  const before = oldDaily == null ? null : await dailyRank(oldDaily);
+  // 순위는 누적 랭킹(최고 점수) 기준 — 기간 없이 쭉
+  const before = s.bestScore > 0 ? await fetchMyRank('bestScore', s.bestScore) : null;
   const stageBefore = s.bestStage, scoreBefore = s.bestScore;
 
   const backup = { ...s };
@@ -175,8 +161,8 @@ export async function checkpointRun(pl, run) {
   try { await b.commit(); } catch (e) { Object.assign(s, backup); throw e; }
   run.syncedKills = run.kills;
 
-  const myScore = dailyUp ? score : oldDaily;
-  const [after, nb] = await Promise.all([dailyRank(myScore), dailyNeighbors(myScore, pl.uid)]);
+  const myScore = s.bestScore;
+  const [after, nb] = await Promise.all([fetchMyRank('bestScore', myScore), scoreNeighbors(myScore, pl.uid)]);
   return {
     before, after, score: myScore, above: nb.above, below: nb.below,
     stageBefore, stageAfter: s.bestStage, newBestScore: s.bestScore > scoreBefore && scoreBefore > 0,
@@ -241,9 +227,26 @@ export async function equipSkin(pl, skinId) {
 }
 
 // ── 랭킹 ─────────────────────────────────────────
-export async function fetchRankings(field) {
-  const snap = await getDocs(query(collection(db, 'rankings'), orderBy(field, 'desc'), limit(20)));
+// 누적 랭킹 (기간 없음) — 상위 n명
+export async function fetchRankings(field, n = 10) {
+  const snap = await getDocs(query(collection(db, 'rankings'), orderBy(field, 'desc'), limit(n)));
   return snap.docs.map((d) => d.data());
+}
+// 내 값보다 높은 사람 수 + 1 = 내 순위 (같은 값은 같은 순위)
+export async function fetchMyRank(field, value) {
+  const c = await getCountFromServer(query(collection(db, 'rankings'), where(field, '>', value)));
+  return c.data().count + 1;
+}
+// 내 바로 위 / 바로 아래 (누적 최고 점수)
+async function scoreNeighbors(score, uid) {
+  const col = collection(db, 'rankings');
+  const [up, down] = await Promise.all([
+    getDocs(query(col, where('bestScore', '>', score), orderBy('bestScore', 'asc'), limit(1))),
+    getDocs(query(col, where('bestScore', '<', score), orderBy('bestScore', 'desc'), limit(1))),
+  ]);
+  const pick = (q) => q.docs.map((d) => d.data()).find((r) => r.uid !== uid);
+  const as = (r) => (r ? { name: r.name, score: r.bestScore } : null);
+  return { above: as(pick(up)), below: as(pick(down)) };
 }
 export async function fetchDaily() {
   const snap = await getDocs(query(collection(db, 'daily', kstDate(), 'scores'), orderBy('score', 'desc'), limit(20)));

@@ -22,7 +22,8 @@ export async function gacha(p) {
 export async function buySkin(p, id) { p.gold -= GRADE[SKIN[id].grade].price; p.skins[id] = { level: 1 }; }
 export async function enhanceSkin(p, id) { p.skins[id].level++; }
 export async function equipSkin(p, id) { p.equipped[SKIN[id].charId] = id; }
-export const fetchRankings = async () => [];
+export const fetchRankings = async (field, n = 10) => Array.from({ length: n }, (_, i) => ({ uid: `u${i}`, name: `수호대${i + 1}`, bestScore: 400000 - i * 30000, bestStage: 20 - i, totalKills: 900 - i * 60, skinRate: 0.9 - i * 0.07, skinCount: 18 - i }));
+export const fetchMyRank = async () => 14;
 export const fetchDaily = async () => [];
 export const createSlackLinkCode = async () => '123456';
 export const shareToSlack = async () => false;
