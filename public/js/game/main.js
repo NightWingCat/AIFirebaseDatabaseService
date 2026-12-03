@@ -332,6 +332,7 @@ function showCards(bonus, gold, res) {
       sfx('card');
       picked = { c, char, el: b };
       for (const x of box.children) x.classList.toggle('picked', x === b);
+      for (const pc of $('mods-line').querySelectorAll('.pc')) pc.classList.toggle('target', c.global || pc.dataset.id === char);
       box.classList.add('has-pick');
       const btn = $('card-confirm');
       btn.disabled = false;
@@ -358,7 +359,7 @@ function showCards(bonus, gold, res) {
     }));
   };
   setTimeout(() => { box.classList.add('show'); sfx('card', { vol: 0.5 }); }, 350 + 3 * 420 + 250);
-  $('mods-line').textContent = run.cards.length ? `보유 강화: ${modsSummary()}` : '';
+  renderParty(picks);
   show('ov-cards');
 }
 // 카드 썸네일 애니메이션 — 화면에 붙어 있는 캔버스만 그린다
@@ -420,6 +421,45 @@ function fadeTo(next) {
     next();
     setTimeout(() => f.classList.remove('on'), 120);
   }, 480);
+}
+// 카드 고르기 아래: 캐릭터별 카드 현황 (작게) — 누구 카드를 고를지 판단용
+//  [얼굴] 로비 3장 · 공격 +40% 크기 +25%   ← 이번에 받을 수 있는 캐릭터는 테두리, 고른 카드의 주인은 강조
+const SHORT = { atk: '공격', scale: '크기', crit: '치명', critMult: '치명배율', speed: '속도', skill: '스킬', skillUses: '스킬횟수', pierce: '관통', shockwave: '충격파', cocoSplit: '분열', papaBlast: '폭발', lobiDash: '돌진', mamaBoost: '부스터' };
+function renderParty(picks) {
+  const box = $('mods-line');
+  const offered = new Set(picks.flatMap(({ card, char }) => (card.global ? CHARACTERS.map((c) => c.id) : [char])));
+  const nOf = (id) => run.cards.filter((e) => e.split('@')[1] === id).length;
+  const glob = run.cards.filter((e) => !e.includes('@')).length;
+  const counts = CHARACTERS.map((c) => nOf(c.id)), lo = Math.min(...counts), uneven = lo < Math.max(...counts);
+  box.innerHTML = '';
+  box.className = 'party';
+  CHARACTERS.forEach((c, i) => {
+    const per = run.mods.per?.[c.id] || {};
+    const tops = BUFF_STATS.filter(([k]) => SHORT[k] && (per[k] || 0) > 1e-6)
+      .map(([k, , f]) => { const t = f(per[k]); return { k, v: per[k], t: `${SHORT[k]} ${t.startsWith('×') ? t : `+${t}`}` }; })
+      .sort((a, b) => b.v - a.v).slice(0, 2);
+    const el = document.createElement('div');
+    el.className = `pc${offered.has(c.id) ? ' offer' : ''}`;
+    el.dataset.id = c.id;
+    el.style.setProperty('--cc', c.color);
+    el.title = tops.length ? tops.map((x) => x.t).join(' · ') : '아직 받은 카드 없음';
+    el.innerHTML = `<canvas width="56" height="56"></canvas><div><b></b> <span class="n"></span><small></small></div>`;
+    el.querySelector('b').textContent = c.name;
+    el.querySelector('.n').textContent = `${counts[i]}장`;
+    el.querySelector('small').textContent = tops.length ? tops.map((x) => x.t).join(' · ') : (uneven && counts[i] === lo ? '카드 부족' : '');
+    if (!tops.length && uneven && counts[i] === lo) el.classList.add('low');
+    box.append(el);
+    const cv = el.querySelector('canvas');
+    const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, 56, 56); drawCocobiFit(x, SKIN[pl.equipped[c.id]] || SKIN[`${c.id}_normal`], 56, 56, { time: 400 }); };
+    paint(); setTimeout(paint, 300);
+  });
+  if (glob) {
+    const g = document.createElement('div'); g.className = 'pc all';
+    g.innerHTML = '<div><b>모두</b> <span class="n"></span></div>';
+    g.querySelector('.n').textContent = `${glob}장`;
+    g.title = '모두에게 적용되는 카드 (추가 장전)';
+    box.append(g);
+  }
 }
 // 보유 강화 요약 — 캐릭터별로 묶어서
 function modsSummary() {

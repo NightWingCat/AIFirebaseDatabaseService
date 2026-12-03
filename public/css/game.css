@@ -336,3 +336,16 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
   .bs-fx .d { display: none; }
   .bf-cards { gap: 10px 5px; }
 }
+
+/* 카드 고르기 아래: 캐릭터별 카드 현황 (미니) */
+.party { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 14px; }
+.party .pc { --cc: var(--brown); display: flex; align-items: center; gap: 5px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--cream-2);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong); font-size: 12px; line-height: 1.15; color: var(--ink); opacity: .62; transition: transform .15s, opacity .15s, box-shadow .15s; }
+.party .pc.offer { opacity: 1; box-shadow: inset 0 0 0 2px var(--cc); }
+.party .pc.target { opacity: 1; transform: translateY(-2px) scale(1.05); box-shadow: inset 0 0 0 2px var(--cc), 0 0 0 3px color-mix(in srgb, var(--cc) 30%, transparent); }
+.party .pc canvas { width: 28px; height: 28px; flex: none; }
+.party .pc b { font-weight: 900; }
+.party .pc .n { font-family: Nunito, sans-serif; font-weight: 900; color: var(--cc); }
+.party .pc small { display: block; font-size: 10.5px; font-weight: 700; color: var(--ink-subtle); white-space: nowrap; }
+.party .pc.low small { color: #D8414F; }
+.party .pc.all { padding-left: 10px; opacity: .8; }
