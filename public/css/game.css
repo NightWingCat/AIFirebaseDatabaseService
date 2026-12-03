@@ -44,7 +44,8 @@ button small { font-weight: 700; opacity: .8; font-size: 12px; }
 .picker button { flex-direction: column; padding: 3px 6px 5px; border-radius: 14px; min-width: 60px; background: rgba(255, 251, 245, .88); }
 .picker button canvas { width: 42px; height: 38px; }
 .picker button span { font-size: 11px; line-height: 1.1; }
-.picker button.on { border-color: var(--brown); background: #fff; outline: 3px solid rgba(156, 88, 67, .35); }
+.picker button.on { border-color: #FFC34A; background: #FFF1CC; color: #2E211C; outline: 3px solid rgba(255, 195, 74, .55); } /* 다크 모드에서도 글자가 묻히지 않게 글자색 고정 */
+.picker button.on span { font-weight: 900; }
 .picker button:disabled { opacity: .55; }
 .skill-btn { position: absolute; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); width: 92px; height: 92px; border-radius: 50%; flex-direction: column; font-size: 18px; background: #FF8A3D; color: #fff; border-color: #C9551A; box-shadow: 0 4px 0 #C9551A; animation: pulse 0.9s infinite; }
 .skill-btn small { font-size: 10px; }
