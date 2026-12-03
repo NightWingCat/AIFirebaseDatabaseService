@@ -133,8 +133,20 @@ export const SKIN = Object.fromEntries(SKINS.map((s) => [s.id, s]));
 export const skinsOf = (charId) => SKINS.filter((s) => s.charId === charId);
 export const DEFAULT_EQUIPPED = Object.fromEntries(CHARACTERS.map((c) => [c.id, `${c.id}_normal`]));
 
-export const GACHA_COST = 300;
-export const DUP_REFUND = 100;
+export const GACHA_COST = 1200;
+export const DUP_REFUND = 300; // 최대 레벨 중복 시 돌려주는 골드 (뽑기 값의 1/4)
+// ── 오늘의 픽업 (매일 KST 00:00 리셋) — 캐릭터 1명의 스킨만 나오고 노말↓ 레어 이상↑ ──
+// 정가로 사기보다 픽업 날을 기다려 뽑게 만드는 장치. 전날과 같은 캐릭터는 피한다
+export const PICKUP_RATES = { normal: 0.15, rare: 0.45, medium: 0.24, ultra: 0.13, critical: 0.03 };
+const dayHash = (d) => { let h = 2166136261; for (const ch of `pickup:${d}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const prevDay = (d) => { const t = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) - 864e5; return new Date(t).toISOString().slice(0, 10).replace(/-/g, ''); };
+// 일주일 전부터 차례로 정해 와서 '전날(조정된 값)과 다르게'를 확실히 지킨다
+function pickIdx(d, depth = 7) {
+  let i = dayHash(d) % 4;
+  if (depth > 0 && i === pickIdx(prevDay(d), depth - 1)) i = (i + 1 + ((dayHash(d) >>> 8) % 3)) % 4;
+  return i;
+}
+export function pickupChar(date) { return ['lobi', 'coco', 'papa', 'mama'][pickIdx(date)]; }
 export const MAX_SKIN_LEVEL = 5;
 export const enhanceCost = (skin, level) => Math.max(150, Math.round(GRADE[skin.grade].price * 0.25)) * level;
 

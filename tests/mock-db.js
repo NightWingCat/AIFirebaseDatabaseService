@@ -12,12 +12,18 @@ window.__pl = pl;
 export const loadPlayer = async () => pl;
 export const skinCount = (p) => Object.keys(p.skins).length;
 export const settleRun = async () => ({ newAch: ['stage_10', 'score_50k'], prevBestStage: 1 });
-export async function gacha(p) {
-  const s = SKINS[Math.floor(Math.random() * SKINS.length)];
+import { pickupChar } from '../public/js/game/data.js';
+export const todayPickup = () => pickupChar(kstDate());
+export const msToReset = (t = Date.now()) => { const k = t + 9 * 3600e3; return 864e5 - (k % 864e5); };
+// 테스트: window.__forceGrade = 'critical' 로 등급 고정
+export async function gacha(p, { pickup = false } = {}) {
+  const grades = ['normal', 'rare', 'medium', 'ultra', 'critical'];
+  const ch = pickup ? todayPickup() : ['lobi', 'coco', 'papa', 'mama'][Math.floor(Math.random() * 4)];
+  const s = SKIN[`${ch}_${window.__forceGrade || grades[Math.floor(Math.random() * 5)]}`];
   p.gold -= GACHA_COST;
   const had = p.skins[s.id];
   if (had) had.level++; else p.skins[s.id] = { level: 1 };
-  return { skinId: s.id, kind: had ? 'levelup' : 'new', level: p.skins[s.id].level };
+  return { skinId: s.id, kind: had ? 'levelup' : 'new', level: p.skins[s.id].level, pickup };
 }
 export async function buySkin(p, id) { p.gold -= GRADE[SKIN[id].grade].price; p.skins[id] = { level: 1 }; }
 export async function enhanceSkin(p, id) { p.skins[id].level++; }

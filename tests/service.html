@@ -104,22 +104,23 @@
           <div class="pill gold">🪙 <b id="sk-gold">0</b></div>
           <button class="close" data-close>✕</button>
         </div>
+        <!-- 뽑기: 오늘의 픽업(매일 00:00 바뀜 · 레어 이상↑) + 일반 뽑기 -->
         <div class="gacha-bar">
-          <button id="sk-gacha" class="primary">🎁 스킨 뽑기 <small>300G</small></button>
-          <span class="rates">노말 45% · 레어 30% · 미디엄 15% · 울트라 8% · 크리티컬 2% · 중복 시 레벨 +1</span>
+          <div id="pickup" class="pickup">
+            <canvas id="pickup-face" width="96" height="96"></canvas>
+            <div class="pk-body">
+              <div class="pk-top"><span class="pk-tag">⭐ 오늘의 픽업</span><b id="pickup-name"></b><span id="pickup-left" class="pk-left"></span></div>
+              <div id="pickup-rates" class="rates"></div>
+            </div>
+            <button id="sk-pickup" class="primary">⭐ 픽업 뽑기 <small>1,200G</small></button>
+          </div>
+          <div class="gacha-normal">
+            <button id="sk-gacha">🎁 일반 뽑기 <small>1,200G</small></button>
+            <span id="gacha-rates" class="rates"></span>
+          </div>
         </div>
         <div id="sk-tabs" class="tabs"></div>
         <div id="sk-grid" class="skin-grid"></div>
-      </div>
-    </section>
-
-    <section id="ov-gacha" class="overlay top" hidden>
-      <div class="panel gacha-reveal">
-        <canvas id="gacha-canvas" width="480" height="400"></canvas>
-        <div id="gacha-grade" class="grade-badge"></div>
-        <h2 id="gacha-name"></h2>
-        <p id="gacha-kind" class="sub"></p>
-        <button id="gacha-ok" class="primary">확인</button>
       </div>
     </section>
 

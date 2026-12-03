@@ -407,3 +407,45 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 .rk-me.top { box-shadow: inset 0 0 0 2px #FFC34A, 0 0 0 3px rgba(255, 195, 74, .3); }
 .rk-cap { font-size: 11px; font-weight: 900; letter-spacing: 2px; color: var(--ink-subtle); padding: 2px 12px 6px; }
 @media (prefers-color-scheme: dark) { .rk-me { background: #4A3520; } .rk-me .no { color: #FFD34A; } .rk-me .nm, .rk-me .val { color: #FFE9B0; } }
+
+/* 뽑기 바: 오늘의 픽업 배너 + 일반 뽑기 */
+.gacha-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+.pickup { --cc: #FFC34A; position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; overflow: hidden;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--cc) 28%, var(--cream-2)), var(--cream-2) 70%); box-shadow: inset 0 0 0 2px var(--cc); }
+.pickup::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .45) 50%, transparent 70%); transform: translateX(-100%); animation: pkShine 3.2s ease-in-out infinite; pointer-events: none; }
+@keyframes pkShine { 60%, 100% { transform: translateX(100%); } }
+.pickup canvas { width: 56px; height: 56px; flex: none; border-radius: 14px; background: radial-gradient(circle at 50% 60%, rgba(255, 255, 255, .9), rgba(255, 255, 255, .2)); }
+.pk-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.pk-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pk-tag { font-size: 11px; font-weight: 900; color: #fff; background: linear-gradient(135deg, #FF7A45, #FF4A8A); padding: 2px 9px; border-radius: 999px; }
+.pk-top b { font-size: 16px; }
+.pk-left { font-family: Nunito, "Noto Sans KR", sans-serif; font-size: 12px; font-weight: 800; color: var(--brown); }
+.pickup .rates b { color: #E5484D; font-size: 13px; } .pickup .rates s { opacity: .7; }
+.pickup button { flex: none; position: relative; z-index: 1; }
+.gacha-normal { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 640px) { .pickup { flex-wrap: wrap; } .pickup button { width: 100%; justify-content: center; } }
+
+/* 뽑기 개봉 연출 */
+.gx { position: absolute; inset: 0; z-index: 30; display: grid; place-items: end center; overflow: hidden; animation: cgIn .25s ease-out; }
+.gx.out { animation: cgOut .3s ease-in forwards; }
+.gx canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gx-skip { position: absolute; left: 50%; bottom: 28px; translate: -50% 0; color: rgba(255, 255, 255, .6); font-size: 13px; font-weight: 700; transition: opacity .2s; }
+.gx.burst .gx-skip { opacity: 0; }
+.gx-info { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: max(26px, 5vh); padding: 0 16px; max-width: 520px; text-align: center; color: #fff;
+  opacity: 0; transform: translateY(24px); transition: opacity .35s, transform .45s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none; }
+.gx-info.show { opacity: 1; transform: none; pointer-events: auto; }
+.gx-grade { font-size: 15px; padding: 4px 16px; box-shadow: 0 0 0 3px #fff, 0 0 24px var(--gc); }
+.gx-info.show .gx-grade { animation: gxStamp .45s cubic-bezier(.2, 1.8, .4, 1); }
+@keyframes gxStamp { from { transform: scale(2.6) rotate(-12deg); opacity: 0; } }
+.gx-name { margin: 2px 0 0; font-size: 26px; text-shadow: 0 3px 0 rgba(0, 0, 0, .35), 0 0 18px var(--gc); }
+.gx-fx { display: grid; gap: 4px; }
+.gx-fx div { font-size: 12.5px; background: rgba(255, 255, 255, .12); border-radius: 10px; padding: 5px 10px; }
+.gx-fx b { color: #FFE45C; margin-right: 6px; }
+.gx-kind { margin: 2px 0 4px; font-weight: 800; color: #FFE9B0; }
+.gx-ok { min-width: 180px; justify-content: center; }
+.gx-banner { font-family: Nunito, sans-serif; font-size: clamp(40px, 9vw, 76px); font-weight: 900; letter-spacing: 2px; line-height: 1; color: #fff; -webkit-text-stroke: 3px #2E211C; paint-order: stroke fill;
+  text-shadow: 0 0 22px var(--gc), 0 6px 0 rgba(0, 0, 0, .3); }
+.gx-t4 .gx-banner { background: linear-gradient(90deg, #FF4A4A, #FFB000, #FFE45C, #6BE28A, #4AACFF, #A45CFF, #FF4A4A); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: gxRainbow 1.2s linear infinite; }
+@keyframes gxRainbow { to { background-position: 200% 0; } }
+.gx-info.show .gx-banner { animation: gxStamp .5s cubic-bezier(.2, 1.8, .4, 1); }
+.gx-t4 .gx-info.show .gx-banner { animation: gxStamp .5s cubic-bezier(.2, 1.8, .4, 1), gxRainbow 1.2s linear infinite; }

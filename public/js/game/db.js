@@ -6,7 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { mergeDifficulty } from './difficulty.js';
 import {
-  SKINS, SKIN, GRADES, GRADE, DEFAULT_EQUIPPED, CHARACTERS, GACHA_COST, DUP_REFUND, MAX_SKIN_LEVEL, enhanceCost, ACHIEVEMENTS,
+  SKINS, SKIN, GRADES, GRADE, DEFAULT_EQUIPPED, CHARACTERS, GACHA_COST, DUP_REFUND, MAX_SKIN_LEVEL, enhanceCost, ACHIEVEMENTS, PICKUP_RATES, pickupChar,
 } from './data.js';
 
 const EMPTY_STATS = { bestStage: 0, bestScore: 0, totalKills: 0, totalRuns: 0, totalScore: 0 };
@@ -178,17 +178,22 @@ async function commitSkin(pl, skinId) {
   await b.commit();
 }
 
-function rollGrade() {
+function rollGrade(rates) {
   let r = Math.random();
-  for (const g of GRADES) { r -= g.rate; if (r <= 0) return g.id; }
+  for (const g of GRADES) { r -= rates ? rates[g.id] : g.rate; if (r <= 0) return g.id; }
   return 'normal';
 }
+// 오늘의 픽업 캐릭터 (KST 날짜 기준 — 모든 사람이 같은 캐릭터)
+export const todayPickup = () => pickupChar(kstDate());
+// 다음 리셋(KST 00:00)까지 남은 ms
+export function msToReset(t = Date.now()) { const k = t + 9 * 3600e3; return 864e5 - (k % 864e5); }
 
-// 반환: { skinId, kind: 'new' | 'levelup' | 'refund', level }
-export async function gacha(pl) {
+// 반환: { skinId, kind: 'new' | 'levelup' | 'refund', level, pickup }
+//  pickup=true: 오늘의 픽업 캐릭터 스킨만, 픽업 확률표로
+export async function gacha(pl, { pickup = false } = {}) {
   if (pl.gold < GACHA_COST) throw new Error('골드가 부족해요');
-  const grade = rollGrade();
-  const ch = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+  const grade = rollGrade(pickup ? PICKUP_RATES : null);
+  const ch = pickup ? CHARACTERS.find((c) => c.id === todayPickup()) : CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
   const skinId = `${ch.id}_${grade}`;
   const backup = structuredClone({ gold: pl.gold, skin: pl.skins[skinId] });
   pl.gold -= GACHA_COST;
@@ -198,7 +203,7 @@ export async function gacha(pl) {
   else { pl.gold += DUP_REFUND; kind = 'refund'; }
   try { await commitSkin(pl, kind === 'refund' ? null : skinId); }
   catch (e) { pl.gold = backup.gold; if (backup.skin) pl.skins[skinId] = backup.skin; else delete pl.skins[skinId]; throw e; }
-  return { skinId, kind, level: pl.skins[skinId]?.level || MAX_SKIN_LEVEL };
+  return { skinId, kind, level: pl.skins[skinId]?.level || MAX_SKIN_LEVEL, pickup };
 }
 
 export async function buySkin(pl, skinId) {

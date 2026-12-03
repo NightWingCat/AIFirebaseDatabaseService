@@ -1,6 +1,7 @@
 // 게임 화면 흐름 — 메뉴 · 런(로그라이크) · 카드 선택 · 결과 · 스킨/뽑기 · 랭킹 · 훈장 · Slack
 import { cardIcon } from './icons.js';
 import { drawCardArt } from './cardart.js';
+import { playGacha } from './gachafx.js';
 import { ready, checkAdmin, logout } from '../auth.js';
 import { Game, drawCocobiFit, preloadBackgrounds } from './engine.js';
 import { preloadRigs } from './sprites.js';
@@ -9,11 +10,11 @@ import { generateStage, MISSIONS } from './stagegen.js';
 import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
-  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, charMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST,
+  CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, charMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST, GRADES, PICKUP_RATES, DUP_REFUND,
   ACH_MEDAL, ALIEN_LOOKS,
 } from './data.js';
 import {
-  watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchMyRank, createSlackLinkCode, shareToSlack, skinCount,
+  watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchMyRank, todayPickup, msToReset, createSlackLinkCode, shareToSlack, skinCount,
   checkpointRun, saveRunState, loadRunState, clearRunState,
 } from './db.js';
 
@@ -38,7 +39,7 @@ let run = null;         // 진행 중인 런
 let currentLoadout = null;
 let selectedChar = 'lobi';
 let buffsFor = null;     // 왼쪽 아래(새총 곁) 카드 현황이 지금 보여 주는 캐릭터
-let familyRaf = 0, gachaRaf = 0; // 메뉴 가족 / 뽑기 연출 애니메이션
+let familyRaf = 0; // 메뉴 가족 애니메이션
 let D = mergeDifficulty(null);
 let firstConfig = true;
 watchDifficulty((d) => {
@@ -743,11 +744,38 @@ $('btn-skill').onpointerdown = (e) => e.stopPropagation();
 
 // ── 스킨 · 뽑기 ─────────────────────────────────────
 let skinTab = 'lobi';
-function openSkins() { renderSkins(); show('ov-skins'); }
+function openSkins() { renderSkins(); show('ov-skins'); tickPickup(); }
+
+// 오늘의 픽업 배너: 캐릭터 얼굴 · 확률 비교 · 리셋까지 남은 시간 (1초마다)
+const rateLine = (r) => GRADES.map((g) => `${g.name} ${Math.round(r(g) * 100)}%`).join(' · ');
+let pickupTimer = 0;
+function tickPickup() {
+  clearTimeout(pickupTimer);
+  if ($('ov-skins').hidden) return;
+  const left = msToReset(), h = Math.floor(left / 3600e3), m = Math.floor((left % 3600e3) / 60e3), sec = Math.floor((left % 60e3) / 1e3);
+  $('pickup-left').textContent = `${h}시간 ${String(m).padStart(2, '0')}분 ${String(sec).padStart(2, '0')}초 남음`;
+  if ($('pickup').dataset.char !== todayPickup()) paintPickup(); // 자정이 지나면 다음 캐릭터로
+  pickupTimer = setTimeout(tickPickup, 1000);
+}
+function paintPickup() {
+  const id = todayPickup(), c = CHAR[id];
+  $('pickup').dataset.char = id;
+  $('pickup').style.setProperty('--cc', c.color);
+  $('pickup-name').textContent = `${c.name} 스킨`;
+  const up = Math.round((1 - PICKUP_RATES.normal) * 100), base = Math.round((1 - GRADE.normal.rate) * 100);
+  $('pickup-rates').innerHTML = `레어 이상 <b>${up}%</b> <s>평소 ${base}%</s> · ${rateLine((g) => PICKUP_RATES[g.id])}`;
+  $('gacha-rates').textContent = `캐릭터 무작위 · ${rateLine((g) => g.rate)} · 중복 시 레벨 +1`;
+  const cv = $('pickup-face'), x = cv.getContext('2d');
+  const look = SKIN[`${id}_critical`] || SKIN[`${id}_normal`];
+  const paint = () => { x.clearRect(0, 0, 96, 96); drawCocobiFit(x, look, 96, 96, { time: 400 }); };
+  paint(); setTimeout(paint, 300);
+}
 
 function renderSkins() {
   $('sk-gold').textContent = fmt(pl.gold);
   $('sk-gacha').disabled = pl.gold < GACHA_COST;
+  $('sk-pickup').disabled = pl.gold < GACHA_COST;
+  if ($('pickup').dataset.char !== todayPickup()) paintPickup();
   const tabs = $('sk-tabs');
   tabs.innerHTML = '';
   for (const c of CHARACTERS) {
@@ -791,39 +819,26 @@ function renderSkins() {
   $('menu-gold').textContent = fmt(pl.gold);
 }
 
-$('sk-gacha').dataset.sfx = 'gacha';
-$('sk-gacha').onclick = async () => {
-  $('sk-gacha').disabled = true;
-  sfx('coin'); sfx('gacha_roll');
+// 뽑기 → 화려한 개봉 연출 (등급에 따라 차등) → 확인
+async function doGacha(pickup) {
+  const btns = [$('sk-gacha'), $('sk-pickup')];
+  btns.forEach((b) => (b.disabled = true));
+  sfx('coin');
   try {
-    const r = await gacha(pl);
-    const s = SKIN[r.skinId], g = GRADE[s.grade];
-    const cv = $('gacha-canvas'), ctx = cv.getContext('2d');
-    sfx('gacha_get');
-    cancelAnimationFrame(gachaRaf);
-    const t0 = performance.now();
-    const tick = (now) => {
-      if ($('ov-gacha').hidden) return;
-      ctx.clearRect(0, 0, cv.width, cv.height);
-      drawCocobiFit(ctx, s, cv.width, cv.height, { pose: 'happy', time: now - t0 });
-      gachaRaf = requestAnimationFrame(tick);
-    };
-    gachaRaf = requestAnimationFrame(tick);
-    $('gacha-grade').textContent = g.name;
-    $('gacha-grade').style.background = g.color;
-    $('gacha-name').textContent = s.name;
-    const gfx = skinFxLines(s.id, r.level || 1);
-    $('gacha-name').title = gfx.map((f) => `${f.icon} ${f.name}: ${f.desc}`).join('\n');
-    if (gfx.length) $('gacha-name').textContent = `${s.name} · ${gfx.map((f) => `${f.icon} ${f.name}`).join(' + ')}`;
-    $('gacha-kind').textContent = r.kind === 'new' ? '새 스킨 획득!' : r.kind === 'levelup' ? `중복! 레벨 업 → Lv.${r.level}` : '최대 레벨 중복 — 100G 돌려받았어요';
-    $('ov-gacha').hidden = false;
+    const r = await gacha(pl, { pickup });
+    const s = SKIN[r.skinId];
+    $('sk-gold').textContent = fmt(pl.gold);
+    await playGacha($('app'), { skin: s, kind: r.kind, level: r.level, refund: DUP_REFUND, fx: skinFxLines(s.id, r.level || 1), pickup });
     skinTab = s.charId;
     renderSkins();
     paintPicker();
   } catch (e) { toast(e.message); }
-  $('sk-gacha').disabled = pl.gold < GACHA_COST;
-};
-$('gacha-ok').onclick = () => { $('ov-gacha').hidden = true; };
+  btns.forEach((b) => (b.disabled = pl.gold < GACHA_COST));
+}
+$('sk-gacha').dataset.sfx = 'gacha';
+$('sk-pickup').dataset.sfx = 'gacha';
+$('sk-gacha').onclick = () => doGacha(false);
+$('sk-pickup').onclick = () => doGacha(true);
 
 // ── 랭킹 ─────────────────────────────────────────
 // 누적 랭킹 (기간 없음): 상위 10명 + 맨 위에 내 순위
