@@ -583,7 +583,10 @@ function buildPicker() {
     sp.textContent = `${c.name} · ${c.skill}`;
     b.append(sp);
     b.dataset.sfx = 'select';
-    b.onclick = () => { sfx('select'); selectedChar = c.id; game.setChar(c.id); markPicker(); };
+    b.onclick = () => {
+      if (game.actors && !game.actors.some((q) => q.id === c.id)) return; // 이미 쏜 캐릭터
+      sfx('select'); game.setChar(c.id); selectedChar = game.charId; markPicker();
+    };
     box.append(b);
   }
   paintPicker();
@@ -734,7 +737,16 @@ function onHud(h) {
   const em = shots.querySelector('em');
   em.textContent = h.shotsLeft > 0 ? `남은 ${h.shotsLeft}발` : '발사 끝';
   shots.classList.toggle('last', h.shotsLeft <= 1);
-  for (const b of $('picker').children) b.disabled = h.state !== 'aiming';
+  // 남은 줄에 있는 캐릭터만 고를 수 있다 (이미 쏜 캐릭터는 '사용함', 이번 판 명단에 없으면 '미출전'). 같은 캐릭터가 여럿 남으면 ×N
+  for (const b of $('picker').children) {
+    const n = h.queue.filter((id) => id === b.dataset.id).length;
+    b.classList.toggle('used', n === 0);
+    b.disabled = h.state !== 'aiming' || n === 0;
+    let badge = b.querySelector('.cnt');
+    if (!badge) { badge = document.createElement('i'); badge.className = 'cnt'; b.append(badge); }
+    badge.textContent = n > 1 ? `×${n}` : n === 1 ? '' : h.lineup.includes(b.dataset.id) ? '사용함' : '미출전';
+    badge.hidden = n === 1;
+  }
   // 스킬은 조건을 만족하면 자동 발동 — 버튼은 숨긴다 (탭 / Space 로 미리 쓰는 것은 그대로 가능)
   $('btn-skill').hidden = true;
 }

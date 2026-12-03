@@ -166,14 +166,10 @@ export class Game {
 
   setChar(id) {
     if (!CHAR[id]) return;
+    if (this.actors?.length && !this.actors.some((a) => a.id === id)) return; // 이미 쏜 캐릭터는 다시 못 고른다
     if (this.state === 'aiming' && this.actors?.length && this.actors[0].id !== id) {
       const k = this.actors.findIndex((a, i) => i > 0 && a.id === id);
       if (k > 0) [this.actors[0], this.actors[k]] = [this.actors[k], this.actors[0]];
-      else {
-        const a = this.actors[0];
-        a.id = id;
-        if (!a.path.length) a.path = [{ fx: a.x, fy: a.y, tx: a.x, ty: a.y, h: 40, dur: 320, t0: this.time, toSling: true }];
-      }
       this.pull = null;
       this.bubble = null;
       this.charId = id;
@@ -213,6 +209,7 @@ export class Game {
     const ids = CHARACTERS.map((c) => c.id);
     const k = Math.max(0, ids.indexOf(first));
     this.actors = Array.from({ length: Math.max(0, n) }, (_, i) => ({ id: ids[(k + i) % ids.length], x: 0, y: 0, path: [], land: -1e9 }));
+    this.lineup = this.actors.map((a) => a.id); // 이번 스테이지 출전 명단 (쏜 캐릭터 = 명단에 있는데 줄에 없는 캐릭터)
     const gap = this._queueGap(this.actors.length);
     this.actors.forEach((a, i) => { const p = this._slotPos(i, a.id, gap); a.x = p.x; a.y = p.y; });
   }
@@ -1183,7 +1180,7 @@ export class Game {
     const p = this.projectiles?.find((q) => !q.child && !q.dead);
     const c = this._coreSum();
     this.hooks.onHud?.({
-      state: this.state, shotsLeft: this.shotsLeft, aliensLeft: this.aliensLeft(),
+      state: this.state, shotsLeft: this.shotsLeft, aliensLeft: this.aliensLeft(), queue: this.actors ? this.actors.map((q) => q.id) : [], lineup: this.lineup || [],
       planetPct: c ? Math.ceil((100 * c.hp) / c.max) : 0, planetsLeft: this.planets?.filter((q) => !q.gone).length || 0, planets: this.planets?.length || 0,
       score: this.stats?.score || 0, kills: this.stats?.kills || 0, charId: this.charId,
       skillReady: this.state === 'flying' && !!p && p.skillLeft > 0, skillChar: p?.charId,
