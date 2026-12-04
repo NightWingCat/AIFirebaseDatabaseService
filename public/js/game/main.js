@@ -509,6 +509,28 @@ function showCards(bonus, gold, res) {
   const btn = $('card-confirm');
   btn.disabled = true;
   btn.textContent = '카드를 골라 주세요';
+  // 넘기기: 골드카드 3장이 모두 '이미 골드카드를 장착한 캐릭터' 것일 때만 (바꾸고 싶지 않으면 지금 카드 그대로 다음 스테이지로)
+  //  — 골드카드가 없는 캐릭터의 카드가 한 장이라도 있거나, 일반 카드가 섞였으면 넘기기 없음
+  $('card-skip')?.remove();
+  const hasGold = (ch) => (run.golds || []).some((id) => GOLD[id].char === ch);
+  if (picks.length && picks.every(({ card, char }) => card.gold && hasGold(char))) {
+    const sk = document.createElement('button');
+    sk.id = 'card-skip'; sk.type = 'button'; sk.className = 'ghost card-skip';
+    sk.textContent = '넘기기 — 지금 골드카드 그대로';
+    btn.after(sk);
+    sk.onclick = () => {
+      if (picked?.done || !box.classList.contains('show')) return;
+      picked = { done: true };
+      btn.disabled = true; sk.disabled = true;
+      sfx('select', { vol: 0.6 });
+      run.stage++;
+      const cp = run.practice ? null : checkpointRun(pl, run).catch((e) => { console.warn('[run] 중간 저장 실패', e.code || e.message); return null; });
+      fadeTo(() => {
+        playStage();
+        cp?.then((r) => r && setTimeout(() => showRankUp(r), 700));
+      });
+    };
+  }
   btn.onclick = () => {
     if (!picked || picked.done) return;
     picked.done = true;
