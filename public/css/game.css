@@ -499,7 +499,7 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
   background: linear-gradient(160deg, #3A2410 0%, #6B4310 30%, #B8860B 52%, #5A3608 74%, #2A170A 100%);
   box-shadow: 0 0 0 2px #7A4E08, 0 0 24px rgba(255, 196, 40, .55), inset 0 0 18px rgba(255, 230, 140, .35); overflow: hidden; }
 .card.gold::before { content: ''; position: absolute; inset: 5px; border-radius: 15px; border: 1.5px solid rgba(255, 236, 160, .55); pointer-events: none; }
-.card.gold .ic.gold { background: radial-gradient(circle at 35% 30%, #FFF3B0, #FFC400 55%, #B87800); color: #3A2400; font-size: 20px; box-shadow: 0 0 0 2px #fff, 0 0 12px rgba(255, 210, 60, .9); z-index: 3; }
+#ov-cards .card.gold { padding-top: 18px; } /* 골드카드는 위 아이콘 없이 — 그림부터 */
 .card.gold .art { box-shadow: 0 0 0 2px #FFD34A, 0 0 14px rgba(255, 200, 60, .5); }
 .card.gold .grp.gold { background: linear-gradient(90deg, #FFB000, #FFE45C, #FFB000); color: #3A2400; }
 .card.gold b { color: #FFE9A0; text-shadow: 0 2px 0 #5A3608, 0 0 12px rgba(255, 210, 80, .6); }

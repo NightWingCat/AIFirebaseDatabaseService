@@ -427,7 +427,7 @@ function showCards(bonus, gold, res) {
       b.style.setProperty('--d', `${k * 0.09}s`);
       b.style.setProperty('--cc', ch.color);
       b.dataset.sfx = 'card';
-      b.innerHTML = `<span class="ic gold">${c.icon}</span><span class="g-rib">ULTIMATE</span>
+      b.innerHTML = `<span class="g-rib">ULTIMATE</span>
         <div class="art"><canvas width="220" height="150"></canvas><span class="who"></span></div>
         <span class="grp gold">골드카드 · 필살기 1회용</span><b></b><p></p><span class="g-shine"></span><span class="g-rays"></span>`;
       b.querySelector('b').textContent = `${c.name} : ${ch.name}`;
