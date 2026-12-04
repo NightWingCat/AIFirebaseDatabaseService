@@ -607,31 +607,19 @@ function renderParty(picks) {
       </div>
       <div class="pf-icons">${cards.length ? cards.map(([id, k]) => `<span class="pf-ic ${CARD[id]?.group || ''}" title="${CARD[id]?.name || id}">${cardIcon(id)}${k > 1 ? `<i>×${k}</i>` : ''}</span>`).join('') : ''}</div>
       <ul class="pf-stats">${stats.length ? stats.map((s) => `<li data-k="${s.k}"><span>${s.label}</span><b>${statTxt(s)}</b></li>`).join('') : '<li class="none">아직 받은 카드가 없어요</li>'}</ul>
-      <div class="pf-preview"></div>`;
+      <div class="pf-preview"></div>
+      ${goldSlot(c.id)}`;
     grid.append(el);
     const cv = el.querySelector('canvas');
     const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, 80, 80); drawCocobiFit(x, sk || SKIN[`${c.id}_normal`], 80, 80, { time: 400 }); };
     paint(); setTimeout(paint, 300);
   });
-  // 맨 아래: 골드카드(필살기) 영역 — 캐릭터마다 1칸
-  const gbox = document.createElement('div');
-  gbox.className = 'pf-golds';
-  gbox.innerHTML = `<div class="pf-gh"><b>✨ 골드카드 · 필살기</b><span>캐릭터마다 1장만 장착 — 새로 받으면 바꿀지 물어봐요</span></div><div class="pf-gslots"></div>`;
-  const slots = gbox.querySelector('.pf-gslots');
-  for (const c of CHARACTERS) {
-    const id = (run.golds || []).find((g) => GOLD[g].char === c.id), g = id && GOLD[id];
-    const el = document.createElement('div');
-    el.className = `pf-gslot${g ? ' on' : ''}`;
-    el.dataset.id = c.id;
-    el.style.setProperty('--cc', c.color);
-    el.innerHTML = g
-      ? `<span class="gs-ic">${g.icon}</span><div><small>${c.name}</small><b>${g.name}</b><p>${g.desc}</p></div>`
-      : `<span class="gs-ic empty">＋</span><div><small>${c.name}</small><b class="empty">비어 있음</b></div>`;
-    el.insertAdjacentHTML('beforeend', '<div class="gs-new"></div>');
-    slots.append(el);
-  }
-  box.append(gbox);
   partyCtx = { byChar };
+}
+// 캐릭터 칸 맨 아래 한 줄: 장착한 골드카드 (없으면 흐리게) — 고르면 '교체/장착 ➜ 새 카드'로 바뀐다
+function goldSlot(cid) {
+  const id = (run.golds || []).find((g) => GOLD[g].char === cid), g = id && GOLD[id];
+  return `<div class="pf-gslot${g ? ' on' : ''}" data-id="${cid}"${g ? ` title="${g.desc}"` : ''}><span class="gs-cur">${g ? `✨ ${g.icon} ${g.name}` : '✨ 골드카드 없음'}</span><span class="gs-new"></span></div>`;
 }
 // 골드카드 교체 확인 — 이미 장착한 캐릭터의 골드카드를 고르면
 function askGoldSwap(ch, old, neu) {
@@ -668,7 +656,7 @@ function previewParty(card, char) {
     const hit = !!card.gold && sl.dataset.id === char;
     sl.classList.toggle('target', hit);
     const nw = sl.querySelector('.gs-new');
-    nw.innerHTML = hit ? `${sl.classList.contains('on') ? '<em>교체</em>' : '<em>장착</em>'} ➜ <b>${card.icon} ${card.name}</b>` : '';
+    nw.innerHTML = hit ? `${sl.classList.contains('on') ? '<em>교체</em>' : '<em>장착</em>'} ➜ ${card.icon} ${card.name}` : '';
   }
   for (const col of box.querySelectorAll('.pf-col')) {
     const id = col.dataset.id, hit = card.global || id === char;
@@ -677,7 +665,7 @@ function previewParty(card, char) {
     pv.innerHTML = '';
     if (!hit) continue;
     if (card.global) { pv.innerHTML = `<b>선택하면</b> 모두 ${card.desc}`; continue; }
-    if (card.gold) { pv.innerHTML = `<b class="gold">✨ 골드카드</b> ${card.icon} ${card.name} — 아래 필살기 칸에 장착`; continue; }
+    if (card.gold) continue; // 골드카드는 칸 맨 아래 골드 줄에서 보여 준다
     const before = run.mods.per?.[id] || {};
     const m = structuredClone(run.mods);
     applyCard(m, card.id, id);
