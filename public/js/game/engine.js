@@ -2653,7 +2653,7 @@ export class Game {
       ctx.fillStyle = 'rgba(0, 0, 0, .22)';
       ctx.beginPath(); ctx.ellipse(a.x, gy - 2, st.r * (0.95 + bob / 60), st.r * 0.22, 0, 0, TAU); ctx.fill();
       drawDino(ctx, a.x, a.y + bob, st.r, 0, st.look, { head: true, grade: st.grade, time: this.time, phase: k * 0.31, pose: party ? 'happy' : 'idle', ...sq });
-      if (!party) this._drawUltRing(ctx, a.id, a.x, a.y + bob, st.r * 1.08, i);
+      if (!party) this._drawUltRing(ctx, a.id, a.x, a.y + bob, st.r * 1.08, i, gy);
     }
     const extra = this.actors.length - from - QUEUE_SHOW;
     if (extra > 0) {
@@ -2665,28 +2665,28 @@ export class Game {
     }
   }
 
-  // 총알마다 필살기 게이지 고리 — 골드카드가 있는 캐릭터만. 가득 차면 금빛으로 반짝
-  // 같은 캐릭터가 줄에 두 번 서 있으면(추가 장전) 앞 총알이 쓰면 뒤 총알도 비므로, 뒤쪽 것은 "공유" 점선으로
-  _drawUltRing(ctx, id, x, y, r, idx) {
+  // 총알마다 필살기 게이지 — 골드카드가 있는 캐릭터만. 얼굴을 가리지 않게 발밑에 가로 막대로,
+  // 가득 차면 막대는 사라지고 머리 위에 금빛 MAX 만. 같은 캐릭터가 줄에 두 번 서 있으면(추가 장전) 게이지를 나눠 쓰므로 뒤쪽은 흐리게
+  _drawUltRing(ctx, id, x, y, r, idx, gy) {
     if (!this.golds.some((gid) => GOLD[gid]?.char === id)) return;
-    const v = (this.ult[id] || 0) / ULT_MAX, full = v >= 1;
+    const v = Math.min(1, (this.ult[id] || 0) / ULT_MAX), full = v >= 1;
     const first = this.actors.findIndex((a) => a.id === id) === idx;
     const k = clamp(1 / this.cam.z, 0.85, 2.4); // 멀리 봐도 보이게
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 6 * k; ctx.strokeStyle = 'rgba(30,20,12,.55)';
-    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
-    if (!first) ctx.setLineDash([6 * k, 7 * k]);
-    ctx.lineWidth = 4.5 * k; ctx.strokeStyle = full ? '#FFD34A' : '#FFE7A3';
-    if (full) { ctx.shadowColor = '#FFD34A'; ctx.shadowBlur = 10 + 6 * Math.sin(this.time / 160); }
-    if (v > 0) { ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, v)); ctx.stroke(); }
-    ctx.restore();
-    if (full && first) {
-      const ty = y - r - 10 * k;
-      ctx.save(); ctx.font = `900 ${Math.round(14 * k)}px Nunito, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (full) {
+      if (!first) return;
+      const ty = y - r - 12 * k;
+      ctx.save(); ctx.font = `900 ${Math.round(15 * k)}px Nunito, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = '#FFD34A'; ctx.shadowBlur = 8 + 5 * Math.sin(this.time / 160);
       ctx.lineWidth = 4 * k; ctx.strokeStyle = '#2E211C'; ctx.fillStyle = '#FFD34A';
       ctx.strokeText('MAX', x, ty); ctx.fillText('MAX', x, ty); ctx.restore();
+      return;
     }
+    const w = Math.max(r * 1.7, 34 * k), h = 6 * k, bx = x - w / 2, by = gy + 7 * k;
+    ctx.save();
+    ctx.globalAlpha = first ? 1 : 0.55;
+    ctx.fillStyle = 'rgba(30,20,12,.75)'; roundRect(ctx, bx - 1.5 * k, by - 1.5 * k, w + 3 * k, h + 3 * k, (h + 3 * k) / 2); ctx.fill();
+    if (v > 0) { ctx.fillStyle = '#FFD34A'; roundRect(ctx, bx, by, Math.max(h, w * v), h, h / 2); ctx.fill(); }
+    ctx.restore();
   }
 
   // 점선 궤적 (화면에서 늘 같은 크기) + 착탄 지점 조준경
