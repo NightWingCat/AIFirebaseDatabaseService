@@ -1,7 +1,7 @@
 // 관리자 페이지 — 난이도 곡선 편집(config/difficulty, 실시간) · 랭킹/런 · 사용자
 import { ready, db, checkAdmin, renderWho } from './auth.js';
 import {
-  collection, doc, getDocs, setDoc, addDoc, onSnapshot, orderBy, query, limit, serverTimestamp,
+  collection, doc, getDoc, getDocs, setDoc, addDoc, onSnapshot, orderBy, query, limit, serverTimestamp, deleteField,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { DEFAULT_DIFFICULTY, mergeDifficulty, stageParams } from './game/difficulty.js';
 import { CARD } from './game/data.js';
@@ -274,10 +274,31 @@ renderOverrides();
 renderPreview();
 
 // ── 랭킹 · 런 ─────────────────────────────────────
+// 랭킹 제외 목록: config/rankHidden { uids: { uid: 제거할 때 닉네임 } } — 게임은 이 uid 들을 랭킹에서 뺀다
+const hiddenRef = doc(db, 'config', 'rankHidden');
+async function setHidden(uid, name, hide) {
+  $('hide-msg').textContent = '저장 중…'; $('hide-msg').className = 'msg';
+  try {
+    await setDoc(hiddenRef, { uids: { [uid]: hide ? name : deleteField() }, updatedAt: serverTimestamp() }, { merge: true });
+    $('hide-msg').textContent = hide ? `「${name}」 랭킹에서 제거했어요` : `「${name}」 랭킹에 다시 보여요`;
+    $('hide-msg').className = 'msg ok';
+  } catch (e) { $('hide-msg').textContent = `실패: ${e.code || e.message}`; $('hide-msg').className = 'msg err'; }
+  loadRank();
+}
 async function loadRank() {
   try {
-    const rk = await getDocs(query(collection(db, 'rankings'), orderBy('bestStage', 'desc'), limit(50)));
-    $('rank-rows').innerHTML = rk.docs.map((d, i) => { const x = d.data(); return `<tr><td>${i + 1}</td><td>${esc(x.name)}</td><td>${x.bestStage}</td><td>${fmt(x.bestScore)}</td><td>${fmt(x.totalKills)}</td><td>${x.skinCount}/20</td></tr>`; }).join('') || '<tr><td colspan="6" class="note">기록 없음</td></tr>';
+    const [rk, hs] = await Promise.all([getDocs(query(collection(db, 'rankings'), orderBy('bestStage', 'desc'), limit(50))), getDoc(hiddenRef)]);
+    const hidden = (hs.exists() && hs.data().uids) || {};
+    const byUid = Object.fromEntries(rk.docs.map((d) => [d.id, d.data()]));
+    $('rank-rows').innerHTML = rk.docs.map((d, i) => { const x = d.data(), h = d.id in hidden; return `<tr class="${h ? 'dim' : ''}"><td>${i + 1}</td><td>${esc(x.name)}</td><td>${x.bestStage}</td><td>${fmt(x.bestScore)}</td><td>${fmt(x.totalKills)}</td><td>${x.skinCount}/20</td><td>${h ? `<button class="small" data-unhide="${esc(d.id)}">복구</button> <span class="note">제거됨</span>` : `<button class="small danger" data-hide="${esc(d.id)}">랭킹에서 제거</button>`}</td></tr>`; }).join('') || '<tr><td colspan="7" class="note">기록 없음</td></tr>';
+    const ids = Object.keys(hidden);
+    $('hidden-count').textContent = ids.length;
+    $('hidden-rows').innerHTML = ids.map((uid) => `<tr><td>${esc(hidden[uid])}</td><td>${esc(byUid[uid]?.name ?? '-')}</td><td>${byUid[uid] ? fmt(byUid[uid].bestScore) : '-'}</td><td><button class="small" data-unhide="${esc(uid)}">복구</button></td></tr>`).join('') || '<tr><td colspan="4" class="note">없음</td></tr>';
+    document.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => {
+      const x = byUid[b.dataset.hide];
+      if (confirm(`「${x.name}」 을(를) 랭킹에서 제거할까요? (기록은 남고, 복구할 수 있어요)`)) setHidden(b.dataset.hide, x.name, true);
+    }));
+    document.querySelectorAll('[data-unhide]').forEach((b) => (b.onclick = () => setHidden(b.dataset.unhide, hidden[b.dataset.unhide] || byUid[b.dataset.unhide]?.name || b.dataset.unhide, false)));
     const runs = await getDocs(query(collection(db, 'runs'), orderBy('endedAt', 'desc'), limit(30)));
     $('run-rows').innerHTML = runs.docs.map((d) => { const x = d.data(); return `<tr><td>${x.endedAt ? x.endedAt.toDate().toLocaleString('ko-KR') : '-'}</td><td>${esc(x.name)}</td><td>${x.stageReached}</td><td>${fmt(x.score)}</td><td>${x.kills}</td><td>${x.goldEarned}</td><td>${esc((x.cards || []).map((c) => (([id, ch]) => (CARD[id]?.name || id) + (ch ? `:${ch}` : ''))(c.split('@'))).join(', '))}</td><td>${x.result === 'quit' ? '포기' : '실패'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="note">기록 없음</td></tr>';
   } catch (e) { $('rank-rows').innerHTML = `<tr><td colspan="6" class="msg err">${esc(e.code || e.message)}</td></tr>`; }

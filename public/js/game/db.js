@@ -27,11 +27,9 @@ export async function loadPlayer() {
   const ref = doc(db, 'players', u.uid);
   const snap = await getDoc(ref);
   const name = (u.displayName || u.email?.split('@')[0] || '수호대원').slice(0, 30);
-  let data;
-  if (!snap.exists()) {
-    data = { uid: u.uid, name, gold: 0, equipped: { ...DEFAULT_EQUIPPED }, stats: { ...EMPTY_STATS }, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
-    await setDoc(ref, data);
-  } else data = snap.data();
+  // 처음 온 유저: 닉네임을 정한 뒤(createPlayer) 플레이어 문서를 만든다
+  if (!snap.exists()) return { needsNick: true, uid: u.uid, suggest: name };
+  const data = snap.data();
 
   const [skinSnap, achSnap] = await Promise.all([
     getDocs(collection(db, 'players', u.uid, 'skins')),
@@ -53,6 +51,71 @@ export async function loadPlayer() {
     equipped: { ...DEFAULT_EQUIPPED, ...(data.equipped || {}) }, stats: { ...EMPTY_STATS, ...(data.stats || {}) },
     skins, achievements,
   };
+}
+
+// ── 닉네임 (중복 불가) ───────────────────────────────
+// nicknames/{소문자 닉네임} = { uid, name } — 먼저 만든 사람이 임자 (규칙: 이미 있으면 못 만듦)
+// 예전부터 플레이한 유저의 이름은 관리자 스크립트로 미리 등록해 두었다 (이름 그대로 유지)
+export const NICK_RE = /^[0-9A-Za-z가-힣_]{2,12}$/;
+export const nickKey = (n) => String(n).trim().toLowerCase();
+export function nickProblem(n) {
+  n = String(n || '').trim();
+  if (n.length < 2) return '2글자 이상 적어 주세요';
+  if (n.length > 12) return '12글자까지 쓸 수 있어요';
+  if (!NICK_RE.test(n)) return '한글 · 영문 · 숫자 · _ 만 쓸 수 있어요 (띄어쓰기 X)';
+  return null;
+}
+// 반환: { ok, msg }
+export async function checkNickname(n) {
+  n = String(n || '').trim();
+  const bad = nickProblem(n);
+  if (bad) return { ok: false, msg: bad };
+  const me = auth.currentUser.uid;
+  const [snap, same] = await Promise.all([
+    getDoc(doc(db, 'nicknames', nickKey(n))),
+    getDocs(query(collection(db, 'rankings'), where('name', '==', n), limit(3))),
+  ]);
+  if ((snap.exists() && snap.data().uid !== me) || same.docs.some((d) => d.id !== me)) return { ok: false, msg: '이미 누가 쓰고 있는 닉네임이에요' };
+  return { ok: true, msg: '사용할 수 있는 닉네임이에요!' };
+}
+const TAKEN = (e) => (e?.code === 'permission-denied' ? new Error('방금 누가 먼저 가져갔어요. 다른 닉네임을 골라 주세요') : e);
+// 처음 온 유저: 닉네임 등록 + 플레이어 문서 + 노말 스킨을 한 번에
+export async function createPlayer(nick) {
+  nick = String(nick).trim();
+  const u = auth.currentUser;
+  const b = writeBatch(db);
+  b.set(doc(db, 'nicknames', nickKey(nick)), { uid: u.uid, name: nick, at: serverTimestamp() });
+  b.set(doc(db, 'players', u.uid), { uid: u.uid, name: nick, gold: 0, equipped: { ...DEFAULT_EQUIPPED }, stats: { ...EMPTY_STATS }, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  try { await b.commit(); } catch (e) { throw TAKEN(e); }
+  return loadPlayer();
+}
+// 닉네임 바꾸기: 새 이름 등록 → 옛 이름 풀어 줌 → 플레이어 · 랭킹 이름 갱신
+export async function renameNickname(pl, nick) {
+  nick = String(nick).trim();
+  const oldKey = nickKey(pl.name), newKey = nickKey(nick);
+  const [oldSnap, rkSnap] = await Promise.all([getDoc(doc(db, 'nicknames', oldKey)), getDoc(doc(db, 'rankings', pl.uid))]);
+  const prev = pl.name;
+  const b = writeBatch(db);
+  if (newKey !== oldKey) {
+    b.set(doc(db, 'nicknames', newKey), { uid: pl.uid, name: nick, at: serverTimestamp() });
+    if (oldSnap.exists() && oldSnap.data().uid === pl.uid) b.delete(doc(db, 'nicknames', oldKey));
+  } else if (!oldSnap.exists()) b.set(doc(db, 'nicknames', newKey), { uid: pl.uid, name: nick, at: serverTimestamp() });
+  pl.name = nick;
+  b.set(doc(db, 'players', pl.uid), playerDoc(pl), { merge: true });
+  if (rkSnap.exists()) b.set(doc(db, 'rankings', pl.uid), rankingDoc(pl));
+  try { await b.commit(); } catch (e) { pl.name = prev; throw TAKEN(e); }
+}
+
+// ── 랭킹 제외 (관리자가 고른 계정) — config/rankHidden { uids: { uid: 닉네임 } } ──
+let hiddenCache = null, hiddenAt = 0;
+export async function rankHidden() {
+  if (hiddenCache && Date.now() - hiddenAt < 60e3) return hiddenCache;
+  try {
+    const snap = await getDoc(doc(db, 'config', 'rankHidden'));
+    hiddenCache = new Set(Object.keys((snap.exists() && snap.data().uids) || {}));
+  } catch (e) { console.warn('[db] 랭킹 제외 목록 읽기 실패', e.code); hiddenCache = hiddenCache || new Set(); }
+  hiddenAt = Date.now();
+  return hiddenCache;
 }
 
 const skinDoc = (skinId, level) => ({ skinId, charId: SKIN[skinId].charId, grade: SKIN[skinId].grade, level, obtainedAt: serverTimestamp() });
@@ -162,6 +225,7 @@ export async function checkpointRun(pl, run) {
   run.syncedKills = run.kills;
 
   const myScore = s.bestScore;
+  if ((await rankHidden()).has(pl.uid)) return null; // 랭킹 제외 계정: 저장만 하고 순위 팝업은 없음
   const [after, nb] = await Promise.all([fetchMyRank('bestScore', myScore), scoreNeighbors(myScore, pl.uid)]);
   return {
     before, after, score: myScore, above: nb.above, below: nb.below,
@@ -234,22 +298,30 @@ export async function equipSkin(pl, skinId) {
 // ── 랭킹 ─────────────────────────────────────────
 // 누적 랭킹 (기간 없음) — 상위 n명
 export async function fetchRankings(field, n = 10) {
-  const snap = await getDocs(query(collection(db, 'rankings'), orderBy(field, 'desc'), limit(n)));
-  return snap.docs.map((d) => d.data());
+  const hid = await rankHidden();
+  const snap = await getDocs(query(collection(db, 'rankings'), orderBy(field, 'desc'), limit(n + hid.size)));
+  return snap.docs.filter((d) => !hid.has(d.id)).slice(0, n).map((d) => d.data());
 }
-// 내 값보다 높은 사람 수 + 1 = 내 순위 (같은 값은 같은 순위)
+// 내 값보다 높은 사람 수 + 1 = 내 순위 (같은 값은 같은 순위) — 랭킹 제외 계정은 빼고 센다
+// 내가 랭킹 제외 계정이면 null
 export async function fetchMyRank(field, value) {
-  const c = await getCountFromServer(query(collection(db, 'rankings'), where(field, '>', value)));
-  return c.data().count + 1;
+  const hid = await rankHidden();
+  if (hid.has(auth.currentUser?.uid)) return null;
+  const [c, above] = await Promise.all([
+    getCountFromServer(query(collection(db, 'rankings'), where(field, '>', value))),
+    Promise.all([...hid].map((uid) => getDoc(doc(db, 'rankings', uid)).then((d) => (d.exists() && (d.data()[field] || 0) > value ? 1 : 0)).catch(() => 0))),
+  ]);
+  return c.data().count - above.reduce((a, b) => a + b, 0) + 1;
 }
 // 내 바로 위 / 바로 아래 (누적 최고 점수)
 async function scoreNeighbors(score, uid) {
   const col = collection(db, 'rankings');
+  const hid = await rankHidden();
   const [up, down] = await Promise.all([
-    getDocs(query(col, where('bestScore', '>', score), orderBy('bestScore', 'asc'), limit(1))),
-    getDocs(query(col, where('bestScore', '<', score), orderBy('bestScore', 'desc'), limit(1))),
+    getDocs(query(col, where('bestScore', '>', score), orderBy('bestScore', 'asc'), limit(1 + hid.size))),
+    getDocs(query(col, where('bestScore', '<', score), orderBy('bestScore', 'desc'), limit(1 + hid.size))),
   ]);
-  const pick = (q) => q.docs.map((d) => d.data()).find((r) => r.uid !== uid);
+  const pick = (q) => q.docs.map((d) => d.data()).find((r) => r.uid !== uid && !hid.has(r.uid));
   const as = (r) => (r ? { name: r.name, score: r.bestScore } : null);
   return { above: as(pick(up)), below: as(pick(down)) };
 }

@@ -15,7 +15,7 @@ import {
 } from './data.js';
 import {
   watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchMyRank, todayPickup, msToReset, createSlackLinkCode, shareToSlack, skinCount,
-  checkpointRun, saveRunState, loadRunState, clearRunState,
+  checkpointRun, saveRunState, loadRunState, clearRunState, checkNickname, createPlayer, renameNickname, nickProblem, rankHidden,
 } from './db.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,10 +56,17 @@ const RIGS = [
 $('loading').textContent = '코코비 가족 부르는 중…';
 preloadBackgrounds(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6']);
 preloadSfx();
-const [pl] = await Promise.all([
+let [pl] = await Promise.all([
   loadPlayer(),
   Promise.race([preloadRigs(RIGS), new Promise((r) => setTimeout(r, 15000))]),
 ]);
+
+// 처음 온 유저: 닉네임부터 정한다 (중복 확인 → 등록). 예전부터 플레이한 유저는 이름 그대로
+if (pl.needsNick) {
+  $('loading').hidden = true;
+  pl = await askNickname({ first: true, suggest: pl.suggest });
+  $('loading').hidden = false;
+}
 
 // 게임오버 없이 나갔던 런이 있으면 마지막 스테이지부터 이어서 (카드·점수·골드 그대로)
 const savedRun = await loadRunState(pl);
@@ -86,7 +93,83 @@ if (isAdmin && qs.get('stage')) {
 }
 
 // ── 메뉴 ─────────────────────────────────────────
-function showMenu() { show('ov-menu'); animateFamily(); }
+function showMenu() { show('ov-menu'); animateFamily(); paintNick(); }
+
+// ── 닉네임 ───────────────────────────────────────
+// 메뉴 옆 빈 공간에 닉네임 패널 — 남는 공간 쪽에 [수정] 버튼. 좁은 화면이면 메뉴 위쪽에 한 줄로
+function paintNick() {
+  $('np-name').textContent = pl.name;
+  placeNick();
+}
+function placeNick() {
+  const np = $('nick-panel'), sec = $('ov-menu'), menu = sec.querySelector('.panel');
+  if (sec.hidden) return;
+  np.hidden = false;
+  np.classList.remove('inline', 'flip');
+  if (np.parentElement !== sec) sec.append(np);
+  np.style.left = np.style.top = '';
+  const W = sec.clientWidth, mL = menu.offsetLeft, mR = W - (menu.offsetLeft + menu.offsetWidth), w = np.offsetWidth;
+  const side = mR >= mL ? 'right' : 'left', gap = Math.max(mL, mR);
+  if (gap < w + 32) { // 옆에 자리가 없으면 메뉴 맨 위에 한 줄로
+    np.classList.add('inline');
+    menu.prepend(np);
+    return;
+  }
+  // 메뉴 바깥쪽(빈 공간이 남는 쪽)에 수정 버튼
+  np.classList.toggle('flip', side === 'left');
+  np.style.left = `${side === 'right' ? menu.offsetLeft + menu.offsetWidth + (mR - w) / 2 : (mL - w) / 2}px`;
+  np.style.top = `${Math.max(16, menu.offsetTop - sec.scrollTop + 8)}px`;
+}
+window.addEventListener('resize', () => !$('ov-menu').hidden && placeNick());
+$('np-edit').onclick = () => askNickname({ first: false }).then(() => { refreshMenu(); paintNick(); });
+
+// 닉네임 정하기 / 바꾸기 창. first=true 면 닫을 수 없고, 정하면 새 플레이어를 돌려준다
+function askNickname({ first, suggest = '' }) {
+  return new Promise((resolve) => {
+    const ov = $('ov-nick'), inp = $('nk-input'), msg = $('nk-msg'), ok = $('nk-ok'), chk = $('nk-check');
+    let checked = null; // 중복 확인을 통과한 닉네임
+    $('nk-title').textContent = first ? '닉네임을 정해 주세요' : '닉네임 바꾸기';
+    $('nk-sub').textContent = first ? '랭킹에 이 이름으로 올라가요. 다른 대원과 같은 이름은 쓸 수 없어요.' : `지금 닉네임: ${pl.name}`;
+    $('nk-cancel').hidden = first;
+    ok.textContent = first ? '이 닉네임으로 시작' : '이 닉네임으로 바꾸기';
+    inp.value = first ? String(suggest).replace(/[^0-9A-Za-z가-힣_]/g, '').slice(0, 12) : '';
+    const say = (t, kind = '') => { msg.textContent = t; msg.className = `nk-msg ${kind}`; };
+    const sync = () => { ok.disabled = !checked || checked !== inp.value.trim(); };
+    say('중복 확인을 눌러 주세요');
+    sync();
+    ov.hidden = false;
+    setTimeout(() => inp.focus(), 50);
+    inp.oninput = () => {
+      const bad = inp.value.trim() ? nickProblem(inp.value) : null;
+      if (checked && checked !== inp.value.trim()) checked = null;
+      say(bad || (checked ? '사용할 수 있는 닉네임이에요!' : '중복 확인을 눌러 주세요'), bad ? 'err' : checked ? 'ok' : '');
+      sync();
+    };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') (ok.disabled ? chk : ok).click(); };
+    chk.onclick = async () => {
+      const n = inp.value.trim();
+      if (!first && n === pl.name) { say('지금 쓰고 있는 닉네임이에요', 'err'); return; }
+      chk.disabled = true; say('확인하는 중…');
+      try {
+        const r = await checkNickname(n);
+        checked = r.ok ? n : null;
+        say(r.msg, r.ok ? 'ok' : 'err');
+        sfx(r.ok ? 'star' : 'land', { vol: 0.5 });
+      } catch (e) { say(`확인 실패: ${e.code || e.message}`, 'err'); }
+      chk.disabled = false; sync();
+    };
+    const close = (v) => { ov.hidden = true; inp.oninput = inp.onkeydown = chk.onclick = ok.onclick = $('nk-cancel').onclick = null; resolve(v); };
+    $('nk-cancel').onclick = () => close(null);
+    ok.onclick = async () => {
+      const n = inp.value.trim();
+      ok.disabled = true; say('저장하는 중…');
+      try {
+        if (first) close(await createPlayer(n));
+        else { await renameNickname(pl, n); sfx('clear', { vol: 0.5 }); close(n); }
+      } catch (e) { checked = null; say(e.message || e.code, 'err'); sync(); }
+    };
+  });
+}
 
 // 메뉴 상단: 장착한 스킨의 코코비 가족이 실제 앱 애니메이션으로 서 있다
 function animateFamily() {
@@ -894,9 +977,10 @@ async function openRank(tab) {
     const mv = def.mine();
     const [rows, myRank] = await Promise.all([fetchRankings(def.id, 10), mv > 0 ? fetchMyRank(def.id, mv) : null]);
     if (req !== rankReq) return;
-    me.querySelector('.no').textContent = myRank ? `${myRank}위` : '-';
-    me.querySelector('.val').textContent = myRank ? def.val({ ...pl.stats, skinRate: mv, skinCount: skinCount(pl) }) : '아직 기록이 없어요';
-    me.classList.toggle('top', !!myRank && myRank <= 10);
+    const hiddenMe = (await rankHidden()).has(pl.uid);
+    me.querySelector('.no').textContent = hiddenMe ? '제외' : myRank ? `${myRank}위` : '-';
+    me.querySelector('.val').textContent = hiddenMe ? '랭킹 제외 계정이에요' : myRank ? def.val({ ...pl.stats, skinRate: mv, skinCount: skinCount(pl) }) : '아직 기록이 없어요';
+    me.classList.toggle('top', !hiddenMe && !!myRank && myRank <= 10);
     list.innerHTML = rows.length ? '<div class="rk-cap">TOP 10</div>' : '<div class="empty">아직 기록이 없어요. 첫 번째 수호대가 되어 보세요!</div>';
     rows.forEach((r, i) => {
       const row = document.createElement('div');

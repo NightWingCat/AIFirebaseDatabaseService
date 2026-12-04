@@ -9,7 +9,16 @@ const pl = {
   stats: { bestStage: 7, bestScore: 0, totalKills: 0 }, achievements: new Set(['first_clear', 'stage_5', 'first_boss', 'kills_100']),
 };
 window.__pl = pl;
-export const loadPlayer = async () => pl;
+export const loadPlayer = async () => (localStorage.getItem('mock.newuser') ? { needsNick: true, uid: 'test', suggest: 'Test User' } : pl);
+// 닉네임 — '수호대1' ~ '수호대10', '코코팬' 은 이미 있는 이름
+export const NICK_RE = /^[0-9A-Za-z가-힣_]{2,12}$/;
+export const nickKey = (n) => String(n).trim().toLowerCase();
+export function nickProblem(n) { n = String(n || '').trim(); if (n.length < 2) return '2글자 이상 적어 주세요'; if (n.length > 12) return '12글자까지 쓸 수 있어요'; if (!NICK_RE.test(n)) return '한글 · 영문 · 숫자 · _ 만 쓸 수 있어요 (띄어쓰기 X)'; return null; }
+const TAKEN_NAMES = new Set(['코코팬', ...Array.from({ length: 10 }, (_, i) => `수호대${i + 1}`)].map(nickKey));
+export async function checkNickname(n) { const bad = nickProblem(n); if (bad) return { ok: false, msg: bad }; await new Promise((r) => setTimeout(r, 200)); return TAKEN_NAMES.has(nickKey(n)) ? { ok: false, msg: '이미 누가 쓰고 있는 닉네임이에요' } : { ok: true, msg: '사용할 수 있는 닉네임이에요!' }; }
+export async function createPlayer(n) { localStorage.removeItem('mock.newuser'); pl.name = n.trim(); return pl; }
+export async function renameNickname(p, n) { p.name = n.trim(); }
+export const rankHidden = async () => new Set(window.__hidden || []);
 export const skinCount = (p) => Object.keys(p.skins).length;
 export const settleRun = async () => ({ newAch: ['stage_10', 'score_50k'], prevBestStage: 1 });
 import { pickupChar } from '../public/js/game/data.js';

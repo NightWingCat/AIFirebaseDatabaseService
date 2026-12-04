@@ -35,3 +35,8 @@ label.inline input { width: 90px; }
 .tip i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
 td.ovr { font-weight: 700; color: var(--s1); }
 tr.boss td { background: var(--surface-2); }
+/* 랭킹 제외 */
+button.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+tr.dim td { opacity: .5; }
+tr.dim td:last-child { opacity: 1; }
+.msg.ok { color: var(--green, #30A12F); }

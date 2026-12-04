@@ -96,7 +96,13 @@
     <section id="tab-rank" hidden>
       <div class="card wide">
         <h2>랭킹 (최고 스테이지 순)</h2>
-        <div class="tbl-wrap"><table><thead><tr><th>#</th><th>이름</th><th>최고 스테이지</th><th>최고 점수</th><th>처치</th><th>스킨</th></tr></thead><tbody id="rank-rows"></tbody></table></div>
+        <p class="note">닉네임 옆 <b>랭킹에서 제거</b>를 누르면 게임 랭킹(TOP 10 · 순위 계산 · 순위 변화 팝업)에서 빠집니다. 기록은 지워지지 않고, 아래 목록에서 언제든 <b>복구</b>할 수 있어요. 닉네임을 바꿔도 계정 기준이라 계속 빠져 있어요.</p>
+        <div class="tbl-wrap"><table><thead><tr><th>#</th><th>닉네임</th><th>최고 스테이지</th><th>최고 점수</th><th>처치</th><th>스킨</th><th>랭킹 노출</th></tr></thead><tbody id="rank-rows"></tbody></table></div>
+        <p id="hide-msg" class="msg"></p>
+      </div>
+      <div class="card wide" style="margin-top:16px">
+        <h2>랭킹에서 제거한 계정 <span id="hidden-count" class="badge"></span></h2>
+        <div class="tbl-wrap"><table><thead><tr><th>닉네임 (제거할 때)</th><th>지금 닉네임</th><th>최고 점수</th><th></th></tr></thead><tbody id="hidden-rows"></tbody></table></div>
       </div>
       <div class="card wide" style="margin-top:16px">
         <h2>최근 런 30개</h2>

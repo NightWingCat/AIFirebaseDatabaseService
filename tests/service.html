@@ -56,10 +56,31 @@
           <a id="m-admin" class="btn" href="/admin.html" hidden>🛠️ 관리자</a>
           <button id="m-logout" class="ghost">로그아웃</button>
         </div>
+        <div id="nick-panel" class="nick-panel" hidden>
+          <div class="np-txt"><span>내 닉네임</span><b id="np-name"></b></div>
+          <button id="np-edit" type="button">✏️ 수정</button>
+        </div>
         <div class="sound-row">
           <button id="m-sfx" class="chip" aria-pressed="true">🔊 효과음</button>
           <button id="m-bgm" class="chip" aria-pressed="true">🎵 배경음</button>
           <button id="m-view" class="chip" hidden>🖥 PC 화면</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="ov-nick" class="overlay top" hidden>
+      <div class="panel nick-dlg">
+        <div class="eyebrow">NICKNAME</div>
+        <h2 id="nk-title">닉네임을 정해 주세요</h2>
+        <p id="nk-sub" class="nk-sub"></p>
+        <div class="nk-row">
+          <input id="nk-input" maxlength="12" autocomplete="off" spellcheck="false" placeholder="한글 · 영문 · 숫자 2~12자" />
+          <button id="nk-check" type="button">중복 확인</button>
+        </div>
+        <p id="nk-msg" class="nk-msg"></p>
+        <div class="nk-actions">
+          <button id="nk-cancel" type="button" class="ghost">취소</button>
+          <button id="nk-ok" type="button" class="primary" disabled>이 닉네임으로 시작</button>
         </div>
       </div>
     </section>
