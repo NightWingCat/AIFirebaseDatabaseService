@@ -238,29 +238,29 @@ export const GOLDS = [
   { id: 'lobi_rail',     char: 'lobi', icon: '⚡', name: '천둥 레일건',   desc: '핵을 향해 일직선 초고속 관통 — 꽂히는 순간, 지나온 길 전체가 번개 폭발로 줄줄이 터진다' },
   { id: 'lobi_blink',    char: 'lobi', icon: '💨', name: '전광석화',      desc: '번쩍! 번쩍! 외계인 사이를 순간이동하며 6마리를 베고, 마지막엔 핵 바로 앞에 나타나 꽂힌다' },
   { id: 'lobi_storm',    char: 'lobi', icon: '🌩️', name: '번개 폭풍',     desc: '번개를 두르고 날아간다 — 지나가는 내내 주변 외계인 · 지층에 번개가 쉴 새 없이 내리친다 (돌진 3회)' },
-  { id: 'lobi_thunder',  char: 'lobi', icon: '🔱', name: '뇌신 강림',     desc: '행성에 번개 기둥 6개가 내리꽂히고, 마지막엔 하늘을 가르는 초거대 낙뢰가 핵을 직격한다' },
+  { id: 'lobi_thunder',  char: 'lobi', icon: '🔱', name: '뇌신 강림',     desc: '행성에 꽂힌 로비가 피뢰침이 된다 — 하늘의 번개가 로비를 따라 내리치며 지층을 뚫고 핵까지, 닿는 순간 초거대 낙뢰' },
   { id: 'lobi_clone',    char: 'lobi', icon: '👥', name: '로비 군단',     desc: '로비 다섯이 부채꼴로 한꺼번에 발사 — 다섯 모두 번개 돌진!' },
   // 코코 — 💗 분열 · 증식 · 반짝반짝
   { id: 'coco_heart',    char: 'coco', icon: '💘', name: '하트 유도탄',   desc: '분열 +2발, 조각마다 하트 유도 미사일이 되어 지층을 뚫고 핵으로 날아간다' },
   { id: 'coco_fractal',  char: 'coco', icon: '🧬', name: '코코 대증식',   desc: '분열한 코코가 또 분열하고, 또 분열한다 — 3 → 9 → 27명의 코코가 행성을 뒤덮는다' },
   { id: 'coco_firework', char: 'coco', icon: '🎆', name: '별빛 대폭죽',   desc: '분열 +1발, 조각이 닿을 때마다 폭죽이 터지고, 튀어 나간 별 조각이 한 번 더 펑! 펑!' },
-  { id: 'coco_rain',     char: 'coco', icon: '🌈', name: '코코 소나기',   desc: '행성 하늘에서 미니 코코 16명이 쏟아져 내린다 — 닿는 곳마다 하트 폭발' },
+  { id: 'coco_rain',     char: 'coco', icon: '🌈', name: '코코 소나기',   desc: '분열하는 순간 작은 코코 12명으로 넓게 흩어져 소나기처럼 쏟아진다 — 닿는 곳마다 하트 폭발' },
   { id: 'coco_giant',    char: 'coco', icon: '🎀', name: '왕코코',        desc: '코코가 2.6배 왕코코로! 방벽을 부수고, 닿는 순간 거대 하트 충격파 — 분열 조각도 왕 크기' },
   // 아빠 — 💥 무게 · 폭발 · 지진
   { id: 'papa_mega',     char: 'papa', icon: '🍑', name: '초거대 엉덩방아', desc: '2.2배로 부푼 아빠가 행성에 쿵!! 3배 폭발 + 행성이 흔들려 붙어 있던 외계인이 전부 튕겨 날아간다' },
   { id: 'papa_quake',    char: 'papa', icon: '🌋', name: '대지 가르기',   desc: '쿵! 한 자리에서 행성 표면을 따라 폭발이 양쪽으로 한 바퀴 달려 나가 반대편에서 대폭발' },
   { id: 'papa_nuke',     char: 'papa', icon: '☢️', name: '핵 탄두',       desc: '유도 미사일이 되어 지층을 뚫고 핵에 꽂힌 뒤 행성 전체 대폭발' },
-  { id: 'papa_meteor',   char: 'papa', icon: '🪂', name: '아빠 낙하 부대', desc: '행성에 닿는 순간, 하늘에서 거대 아빠 셋이 쿵! 쿵! 쿵! 떨어져 저마다 지각 폭발' },
+  { id: 'papa_bounce',   char: 'papa', icon: '🏀', name: '쿵쿵 바운스',   desc: '쿵! 터진 아빠가 다시 튀어 올라 점점 커지며 3번 더 쿵! 쿵! 쿵! — 떨어질 때마다 지각 폭발' },
   { id: 'papa_tank',     char: 'papa', icon: '🛡️', name: '불도저 아빠',   desc: '방어막 · 방벽을 부수며 밀고 들어간다 — 길 위의 외계인은 전부 들이받아 날려 버린다' },
   // 엄마 — 🚀 부스터 · 추적 · 보호
   { id: 'mama_hunt',     char: 'mama', icon: '🎯', name: '엄마는 다 보여', desc: '부스터로 외계인을 하나씩 끝까지 쫓아가 들이받는다 (최대 6마리), 마지막엔 핵으로 돌격' },
   { id: 'mama_orbital',  char: 'mama', icon: '🛰️', name: '궤도 폭격',     desc: '날아가는 동안 미니 유도 로켓 8발을 핵으로 연달아 쏜다 — 로켓마다 폭발' },
-  { id: 'mama_hole',     char: 'mama', icon: '🌀', name: '엄마의 대청소', desc: '닿은 자리에 회오리 청소기가 생겨 행성의 외계인을 전부 빨아들이고 지층을 갈아 버린다' },
+  { id: 'mama_hole',     char: 'mama', icon: '🌀', name: '엄마의 대청소', desc: '박힌 엄마가 그 자리에서 빙글빙글 회오리 청소기가 된다 — 행성의 외계인을 전부 빨아들이고 지층을 갈아 버린다' },
   { id: 'mama_shield',   char: 'mama', icon: '🫧', name: '엄마의 방패',   desc: '방어막 · 방벽에 3번까지 튕겨 나오고, 튕길 때마다 충격파 폭발 + 점점 더 세진다' },
   { id: 'mama_mega',     char: 'mama', icon: '🔥', name: '화염 부스터',   desc: '로켓 부스터 4연속 — 지나간 자리에 불길이 남아 지층과 외계인을 태운다' },
 ];
 // 예전 골드카드 → 바뀐 카드 (이어하기 저장분 호환)
-export const GOLD_RENAMED = { lobi_chain: 'lobi_storm', lobi_endless: 'lobi_blink', mama_magnet: 'mama_hunt' };
+export const GOLD_RENAMED = { lobi_chain: 'lobi_storm', lobi_endless: 'lobi_blink', mama_magnet: 'mama_hunt', papa_meteor: 'papa_bounce' };
 export const GOLD = Object.fromEntries(GOLDS.map((g) => [g.id, g]));
 
 // ── 훈장/업적 ────────────────────────────────────

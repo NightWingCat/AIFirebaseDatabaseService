@@ -584,7 +584,9 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
 .ult-cut canvas { width: 140px; height: 140px; flex: none; transform: skewY(6deg); filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .25)); animation: ucFace .8s ease-out; }
 .ult-cut .uc-band > div { transform: skewY(6deg); display: grid; }
 .ult-cut small { font: 900 16px Nunito, "Noto Sans KR", sans-serif; color: #7A3E00; letter-spacing: 1px; }
-.ult-cut b { font: 900 clamp(28px, 5vw, 52px) "Noto Sans KR", sans-serif; color: #fff; -webkit-text-stroke: 2px #7A3E00; text-shadow: 0 4px 0 #7A3E00; }
+.ult-cut b { font: 900 clamp(28px, 5vw, 52px) "Noto Sans KR", sans-serif; color: #fff; letter-spacing: .5px; display: flex; align-items: center; gap: .3em;
+  text-shadow: 2px 0 0 #7A3E00, -2px 0 0 #7A3E00, 0 2px 0 #7A3E00, 0 -2px 0 #7A3E00, 1.5px 1.5px 0 #7A3E00, -1.5px 1.5px 0 #7A3E00, 1.5px -1.5px 0 #7A3E00, -1.5px -1.5px 0 #7A3E00, 0 5px 0 #7A3E00; }
+.ult-cut b .uc-emo { text-shadow: none; filter: drop-shadow(0 3px 0 rgba(122, 62, 0, .55)); }
 .ult-cut.out .uc-band { animation: ucOut .45s ease-in forwards; }
 @keyframes ucIn { from { transform: skewY(-6deg) translateX(-110%); } to { transform: skewY(-6deg) translateX(0); } }
 @keyframes ucOut { to { transform: skewY(-6deg) translateX(110%); opacity: 0; } }

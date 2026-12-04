@@ -477,6 +477,19 @@ function pylon(ctx, x, y, col, t) {
 }
 
 // ── 이펙트 (월드 좌표). tk: 글자 크기 배율 (줌아웃해도 읽히게) ──
+// 떠오르는 글씨: 테두리는 불투명한 한 겹(글자끼리 겹쳐도 진해지지 않게) · 이모지는 테두리 없이
+const EMOJI_RE = /(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\uFE0F?)/u;
+function drawLabel(ctx, p, fs) {
+  ctx.font = `900 ${fs}px Nunito, "Noto Sans KR", sans-serif`; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const segs = (p._segs ||= p.text.split(EMOJI_RE).filter(Boolean).map((t) => ({ t, emo: EMOJI_RE.test(t) })));
+  const w = segs.map((g) => ctx.measureText(g.t).width), total = w.reduce((a, b) => a + b, 0);
+  let x = p.x - total / 2;
+  ctx.textAlign = 'left';
+  ctx.lineWidth = Math.max(3, Math.min(8, fs * 0.14)); ctx.strokeStyle = '#2E211C';
+  segs.forEach((g, i) => { if (!g.emo && g.t.trim()) ctx.strokeText(g.t, x, p.y); x += w[i]; });
+  x = p.x - total / 2;
+  segs.forEach((g, i) => { ctx.fillStyle = g.emo ? '#000' : p.color; ctx.fillText(g.t, x, p.y); x += w[i]; });
+}
 export function drawFx(ctx, ps, tk = 1) {
   for (const p of ps) {
     const a = p.life / p.max;
@@ -522,9 +535,7 @@ export function drawFx(ctx, ps, tk = 1) {
       case 'text': {
         const age = p.max - p.life, pop = age < 8 ? 0.6 + 0.5 * (age / 8) : 1;
         const fs = p.size * tk * pop;
-        ctx.font = `900 ${fs}px Nunito, "Noto Sans KR", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = Math.max(3, fs * 0.18); ctx.strokeStyle = 'rgba(46,33,28,.85)'; ctx.lineJoin = 'round'; ctx.strokeText(p.text, p.x, p.y);
-        ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y);
+        drawLabel(ctx, p, fs);
         break;
       }
     }

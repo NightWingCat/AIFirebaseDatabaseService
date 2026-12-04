@@ -809,7 +809,7 @@ function ultCutIn(g) {
   const el = document.createElement('div');
   el.className = 'ult-cut';
   el.style.setProperty('--cc', CHAR[g.char].color);
-  el.innerHTML = `<div class="uc-band"><canvas width="160" height="160"></canvas><div><small>${CHAR[g.char].name} 필살기</small><b>${g.icon} ${g.name}</b></div></div>`;
+  el.innerHTML = `<div class="uc-band"><canvas width="160" height="160"></canvas><div><small>${CHAR[g.char].name} 필살기</small><b><span class="uc-emo">${g.icon}</span><span>${g.name}</span></b></div></div>`;
   host.append(el);
   const cv = el.querySelector('canvas');
   drawCocobiFit(cv.getContext('2d'), SKIN[pl.equipped[g.char]] || SKIN[`${g.char}_normal`], 160, 160, { time: 300 });
