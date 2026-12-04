@@ -164,6 +164,18 @@ function paintSound() {
 }
 $('m-sfx').onclick = () => { setMute('sfx', !settings.sfx); paintSound(); };
 $('m-bgm').onclick = () => { setMute('bgm', !settings.bgm); paintSound(); };
+// 휴대폰: 화면 방식 (PC 화면 그대로 축소 ↔ 모바일 화면) — viewfit.js
+const VIEW = window.cocobiView;
+function paintView() {
+  const b = $('m-view');
+  b.hidden = !VIEW?.phone;
+  if (b.hidden) return;
+  const pc = VIEW.mode() === 'pc';
+  b.textContent = pc ? '🖥 PC 화면 (가로)' : '📱 모바일 화면';
+  b.title = pc ? '누르면 모바일 화면으로' : '누르면 PC 화면으로 (가로로 돌려서)';
+}
+$('m-view').onclick = () => { VIEW.set(VIEW.mode() === 'pc' ? 'mobile' : 'pc'); paintView(); };
+paintView();
 $('btn-sound').onclick = () => { const on = !(settings.sfx || settings.bgm); setMute('sfx', on); setMute('bgm', on); paintSound(); };
 paintSound();
 const confirmQuit = () => true; // 런 도중 새 출격 = 현재 런 포기 (기록은 정산)

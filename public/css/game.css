@@ -454,3 +454,14 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 @keyframes gxRainbow { to { background-position: 200% 0; } }
 .gx-info.show .gx-banner { animation: gxStamp .5s cubic-bezier(.2, 1.8, .4, 1); }
 .gx-t4 .gx-info.show .gx-banner { animation: gxStamp .5s cubic-bezier(.2, 1.8, .4, 1), gxRainbow 1.2s linear infinite; }
+
+/* ── 휴대폰 화면 방식 (viewfit.js) ── 세로로 들고 있으면 가로로 돌려 달라는 안내 (모바일 화면을 고르면 안 뜸) */
+#rotate-hint { display: none; }
+html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z-index: 9999; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center;
+  background: radial-gradient(circle at 50% 35%, #3A2A6B, #120C2A 70%); color: #fff; font-family: 'Noto Sans KR', sans-serif; }
+#rotate-hint b { font-size: 20px; font-weight: 900; }
+#rotate-hint p { margin: 0 0 14px; font-size: 14px; opacity: .8; }
+#rotate-hint button { font: inherit; font-size: 14px; font-weight: 800; padding: 10px 18px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, .5); background: transparent; color: #fff; }
+#rotate-hint .rh-phone { width: 54px; height: 92px; border: 4px solid #FFE45C; border-radius: 12px; margin-bottom: 14px; position: relative; animation: rhTurn 2.2s ease-in-out infinite; }
+#rotate-hint .rh-phone i { position: absolute; left: 50%; bottom: 6px; width: 12px; height: 4px; margin-left: -6px; border-radius: 2px; background: #FFE45C; }
+@keyframes rhTurn { 0%, 25% { rotate: 0deg; } 55%, 85% { rotate: -90deg; } 100% { rotate: 0deg; } }
