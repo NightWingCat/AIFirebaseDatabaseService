@@ -11,7 +11,7 @@ import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
   CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, charMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST, GRADES, PICKUP_RATES, DUP_REFUND,
-  ACH_MEDAL, ALIEN_LOOKS,
+  ACH_MEDAL, ALIEN_LOOKS, GOLDS, GOLD, ULT_MAX,
 } from './data.js';
 import {
   watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchMyRank, todayPickup, msToReset, createSlackLinkCode, shareToSlack, skinCount,
@@ -21,6 +21,7 @@ import {
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('ko-KR');
 const OVERLAYS = ['ov-menu', 'ov-cards', 'ov-result', 'ov-skins', 'ov-rank', 'ov-ach', 'ov-slack', 'ov-intro'];
+let ultKey = ''; // 필살기 패널을 다시 그릴지 (상태가 바뀌었을 때만)
 const show = (id) => OVERLAYS.forEach((o) => ($(o).hidden = o !== id));
 const hideAll = () => OVERLAYS.forEach((o) => ($(o).hidden = true));
 const GAME_URL = 'https://kg-jsy-firebasedb.web.app';
@@ -71,8 +72,9 @@ if (pl.needsNick) {
 // 게임오버 없이 나갔던 런이 있으면 마지막 스테이지부터 이어서 (카드·점수·골드 그대로)
 const savedRun = await loadRunState(pl);
 
-const game = new Game($('stage'), { onHud, onStageEnd, onSling: placeBuffs });
+const game = new Game($('stage'), { onHud, onStageEnd, onSling: placeBuffs, onUlt: ultCutIn });
 window.__game = game;
+Object.defineProperty(window, '__run', { get: () => run }); // 테스트 · 디버그용 (읽기)
 
 $('m-admin').hidden = !isAdmin;
 buildPicker();
@@ -266,14 +268,15 @@ const confirmQuit = () => true; // 런 도중 새 출격 = 현재 런 포기 (�
 // ── 런 ───────────────────────────────────────────
 function newRun(seed, practice) {
   return {
-    seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], mods: freshMods(), stars: 0, bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
+    seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], golds: [], ult: 0, mods: freshMods(), stars: 0, bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
     startedAt: Date.now(), practice, syncedKills: 0, prevBestStage: pl.stats.bestStage,
   };
 }
 // 저장해 둔 런 → 카드를 순서대로 다시 적용해 강화 상태까지 되살린다
 function restoreRun(d) {
   const r = newRun(d.seed, false);
-  for (const k of ['stage', 'score', 'kills', 'gold', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage']) if (d[k] != null) r[k] = d[k];
+  for (const k of ['stage', 'score', 'kills', 'gold', 'ult', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage']) if (d[k] != null) r[k] = d[k];
+  r.golds = (d.golds || []).filter((id) => GOLD[id]);
   for (const e of d.cards || []) {
     const [id, ch] = e.split('@');
     if (!CARD[id]) continue;
@@ -305,10 +308,12 @@ function playStage() {
   const go = () => {
     hideAll();
     const st = generateStage(run.seed, run.stage, D);
-    currentLoadout = { mods: run.mods, skins: equippedSkins(), shots: P.shots + run.mods.extraShots, charId: selectedChar };
+    currentLoadout = { mods: run.mods, skins: equippedSkins(), shots: P.shots + run.mods.extraShots, charId: selectedChar, ult: run.ult || 0, golds: run.golds || [] };
+    ultKey = '';
     game.start(st, currentLoadout);
     game.paused = false;
     setPlayUi(true);
+    game._emitHud(); // HUD 가 보인 다음 한 번 더 (필살기 패널 등)
     $('hud-gold').textContent = `+${fmt(run.gold)}`; // 이번 런에서 번 골드 (런 종료 시 적립)
     $('hud-stage').textContent = `STAGE ${run.stage}`;
     const M = MISSIONS[st.mission] || MISSIONS.classic;
@@ -336,6 +341,7 @@ function onStageEnd(res) {
   run.kills += res.kills;
   run.bossKills += res.bossKills;
   run.bestMultiKill = Math.max(run.bestMultiKill, res.bestMultiKill);
+  run.ult = Math.round(res.ult || 0); // 필살기 게이지는 다음 스테이지로 이어진다
   if (res.cleared && res.lastShotClear) run.lastShotClears++;
   if (!res.cleared) { sfx('fail'); setTimeout(() => endRun('fail'), 600); return; }
   sfx('clear'); setTimeout(() => sfx('firework'), 350);
@@ -407,6 +413,34 @@ function showCards(bonus, gold, res) {
   picks.forEach(({ card: c, char }, k) => {
     const ch = char ? CHAR[char] : null;
     const b = document.createElement('button');
+    if (c.gold) { // 골드카드 — 필살기
+      b.className = 'card gold';
+      b.style.setProperty('--d', `${k * 0.09}s`);
+      b.style.setProperty('--cc', ch.color);
+      b.dataset.sfx = 'card';
+      b.innerHTML = `<span class="ic gold">${c.icon}</span><span class="g-rib">ULTIMATE</span>
+        <div class="art"><canvas width="220" height="150"></canvas><span class="who"></span></div>
+        <span class="grp gold">골드카드 · 필살기 1회용</span><b></b><p></p><span class="g-shine"></span>`;
+      b.querySelector('b').textContent = `${c.name} : ${ch.name}`;
+      b.querySelector('p').textContent = c.desc;
+      b.querySelector('.who').textContent = `${ch.name} 필살기`;
+      const job = { cv: b.querySelector('canvas'), gold: true, icon: c.icon, look: SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`] };
+      b._art = job;
+      cardArt(job);
+      b.onclick = () => {
+        if (!box.classList.contains('show') || picked?.done) return;
+        sfx('card'); sfx('star', { vol: 0.6, rate: 0.8 });
+        picked = { c, char, el: b };
+        for (const x of box.children) x.classList.toggle('picked', x === b);
+        previewParty(c, char);
+        box.classList.add('has-pick');
+        const btn = $('card-confirm');
+        btn.disabled = false;
+        btn.textContent = `최종 선택 — ✨ ${b.querySelector('b').textContent}`;
+      };
+      box.append(b);
+      return;
+    }
     b.className = `card ${c.group}${c.rare ? ' rare' : ''}`;
     b.style.setProperty('--d', `${k * 0.09}s`);
     if (ch) b.style.setProperty('--cc', ch.color);
@@ -444,8 +478,13 @@ function showCards(bonus, gold, res) {
     if (!picked || picked.done) return;
     picked.done = true;
     btn.disabled = true;
-    applyCard(run.mods, picked.c.id, picked.char);
-    run.cards.push(picked.char ? `${picked.c.id}@${picked.char}` : picked.c.id);
+    if (picked.c.gold) {
+      if (!run.golds.length) run.ult = ULT_MAX; // 첫 골드카드는 게이지를 가득 채워 준다 — 바로 써 볼 수 있게
+      run.golds.push(picked.c.id);
+    } else {
+      applyCard(run.mods, picked.c.id, picked.char);
+      run.cards.push(picked.char ? `${picked.c.id}@${picked.char}` : picked.c.id);
+    }
     run.stage++;
     // 게임오버 전이라도 랭킹 중간 저장 + 이어하기 저장 → 다음 스테이지가 깔리면 순위 변화를 보여 준다
     const cp = run.practice ? null : checkpointRun(pl, run).catch((e) => { console.warn('[run] 중간 저장 실패', e.code || e.message); return null; });
@@ -469,7 +508,8 @@ function cardArt(job) {
     const t = performance.now() - t0;
     for (const j of artJobs) {
       if (!j.cv.isConnected || !j.cv.offsetParent) { artJobs.delete(j); continue; } // 닫힌 창은 그만
-      drawCardArt(j.cv.getContext('2d'), j.cv.width, j.cv.height, j.id, j.look, j.family, t);
+      if (j.gold) drawGoldArt(j.cv.getContext('2d'), j.cv.width, j.cv.height, j, t);
+      else drawCardArt(j.cv.getContext('2d'), j.cv.width, j.cv.height, j.id, j.look, j.family, t);
     }
     artRaf = artJobs.size ? requestAnimationFrame(tick) : 0;
   };
@@ -549,6 +589,7 @@ function renderParty(picks) {
         <div><b>${c.name}</b><span class="pf-n">카드 ${counts[i]}장</span>${g ? `<span class="pf-g" style="--gc:${g.color}">${g.name}</span>` : ''}</div>
         ${offered.has(c.id) ? '<span class="pf-tag offer">이번 후보</span>' : ''}${uneven && counts[i] === lo ? '<span class="pf-tag low">카드 부족</span>' : ''}
       </div>
+      ${(run.golds || []).filter((id) => GOLD[id].char === c.id).map((id) => `<span class="pf-gold" title="${GOLD[id].desc}">${GOLD[id].icon} ${GOLD[id].name}</span>`).join('')}
       <div class="pf-icons">${cards.length ? cards.map(([id, k]) => `<span class="pf-ic ${CARD[id]?.group || ''}" title="${CARD[id]?.name || id}">${cardIcon(id)}${k > 1 ? `<i>×${k}</i>` : ''}</span>`).join('') : ''}</div>
       <ul class="pf-stats">${stats.length ? stats.map((s) => `<li data-k="${s.k}"><span>${s.label}</span><b>${statTxt(s)}</b></li>`).join('') : '<li class="none">아직 받은 카드가 없어요</li>'}</ul>
       <div class="pf-preview"></div>`;
@@ -569,6 +610,7 @@ function previewParty(card, char) {
     pv.innerHTML = '';
     if (!hit) continue;
     if (card.global) { pv.innerHTML = `<b>선택하면</b> 모두 ${card.desc}`; continue; }
+    if (card.gold) { pv.innerHTML = `<b class="gold">✨ 골드카드</b> ${card.icon} ${card.name} — 게이지가 차면 골라서 1회 발동`; continue; }
     const before = run.mods.per?.[id] || {};
     const m = structuredClone(run.mods);
     applyCard(m, card.id, id);
@@ -586,9 +628,20 @@ function modsSummary() {
 }
 
 // 분류(성장/크기/위력)마다 1장씩, 희귀 15%. 캐릭터 전용 카드는 세 장이 되도록 서로 다른 캐릭터에게
+// 3스테이지마다 가운데 후보가 골드카드(필살기) — 아직 없는 것 중에서 (같은 골드카드는 한 번만)
+const goldCard = (g) => ({ id: g.id, gold: true, group: 'gold', name: g.name, desc: g.desc, icon: g.icon, char: g.char });
 function drawCards() {
   const rng = mulberry32(hash32(run.seed, 'cards', run.stage));
   const used = new Set();
+  const picks = drawNormal(rng, used);
+  const free = GOLDS.filter((g) => !(run.golds || []).includes(g.id));
+  if (run.stage % 3 === 0 && free.length) {
+    const g = mulberry32(hash32(run.seed, 'gold', run.stage)).pick(free);
+    picks[1] = { card: goldCard(g), char: g.char };
+  }
+  return picks;
+}
+function drawNormal(rng, used) {
   return ['growth', 'scale', 'power'].map((g) => {
     const rare = CARDS.filter((c) => c.group === g && c.rare);
     const common = CARDS.filter((c) => c.group === g && !c.rare);
@@ -661,7 +714,68 @@ $('res-share').onclick = async () => {
 function setPlayUi(on) {
   $('hud').hidden = !on; $('shots').hidden = !on; $('picker').hidden = !on; if ($('buffs')) $('buffs').hidden = !on;
   buffsFor = null;
-  if (!on) $('btn-skill').hidden = true;
+  if (!on) { $('btn-skill').hidden = true; $('ult').hidden = true; ultKey = ''; }
+}
+
+// ── 필살기 (골드카드) ─────────────────────────────
+// 게이지(모두 공유)가 차면 조준 전에 어떤 골드카드를 쓸지 고른다 → 그 발사에 자동 발동
+function paintUlt(h) {
+  const box = $('ult');
+  const golds = run?.golds || [];
+  if (!run || !golds.length || $('hud').hidden) { box.hidden = true; return; }
+  box.hidden = false;
+  const pk = $('picker');
+  box.style.top = `${pk.offsetTop + pk.offsetHeight + 10}px`;
+  const full = h.ult >= ULT_MAX, ready = full && h.state === 'aiming' && !game.pull;
+  const key = [Math.floor(h.ult), ready, h.armed, h.queue.join(), golds.join(), h.charId].join('|');
+  if (key === ultKey) return;
+  ultKey = key;
+  box.classList.toggle('full', full);
+  box.classList.toggle('armed', !!h.armed);
+  const left = new Set(h.queue);
+  box.innerHTML = `<div class="ult-bar"><span class="ult-lb">⚡ 필살기</span><div class="ult-track"><i style="width:${Math.min(100, h.ult)}%"></i></div><b>${full ? 'MAX' : `${Math.floor(h.ult)}%`}</b></div>
+    ${!full ? `<div class="ult-hint">발사 +${34} · 처치 +4 — 가득 차면 골드카드를 골라 써요</div>` : ''}
+    ${ready ? `<div class="ult-cap">${h.armed ? '이번 발사에 자동 발동! (다시 누르면 취소)' : '어떤 필살기를 쓸까? — 하나만 고를 수 있어요'}</div>
+      <div class="ult-list">${golds.map((id) => { const g = GOLD[id], ok = left.has(g.char); return `<button type="button" class="ult-card${h.armed === id ? ' on' : ''}" data-id="${id}" ${ok ? '' : 'disabled'} style="--cc:${CHAR[g.char].color}" title="${g.desc}">
+        <span class="uc-ic">${g.icon}</span><span class="uc-tx"><b>${g.name}</b><small>${CHAR[g.char].name}${ok ? (h.charId === g.char ? '' : ' · 누르면 교체') : ' · 이미 쏨'}</small></span>${h.armed === id ? '<em>발동 대기</em>' : ''}</button>`; }).join('')}</div>` : ''}`;
+  for (const b of box.querySelectorAll('.ult-card')) b.onclick = () => {
+    if (game.armed === b.dataset.id) { game.disarmUlt(); sfx('land', { vol: 0.5 }); return; }
+    if (game.armUlt(b.dataset.id)) { selectedChar = game.charId; markPicker(); }
+  };
+}
+// 필살기 발동 컷인 — 금빛 띠가 화면을 가로지른다
+function ultCutIn(g) {
+  const host = $('app');
+  host.querySelector('.ult-cut')?.remove();
+  const el = document.createElement('div');
+  el.className = 'ult-cut';
+  el.style.setProperty('--cc', CHAR[g.char].color);
+  el.innerHTML = `<div class="uc-band"><canvas width="160" height="160"></canvas><div><small>${CHAR[g.char].name} 필살기</small><b>${g.icon} ${g.name}</b></div></div>`;
+  host.append(el);
+  const cv = el.querySelector('canvas');
+  drawCocobiFit(cv.getContext('2d'), SKIN[pl.equipped[g.char]] || SKIN[`${g.char}_normal`], 160, 160, { time: 300 });
+  sfx('firework', { vol: 0.6 }); sfx('clear', { vol: 0.5, rate: 1.3 });
+  setTimeout(() => el.classList.add('out'), 1100);
+  setTimeout(() => el.remove(), 1600);
+}
+// 골드카드 그림: 짙은 우주 + 도는 금빛 빛줄기 + 캐릭터 + 큰 아이콘
+function drawGoldArt(ctx, w, h, j, t) {
+  ctx.clearRect(0, 0, w, h);
+  const bg = ctx.createRadialGradient(w / 2, h * 0.55, 4, w / 2, h * 0.55, w * 0.75);
+  bg.addColorStop(0, '#5A3A0A'); bg.addColorStop(0.55, '#2A1640'); bg.addColorStop(1, '#0E0820');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  ctx.save(); ctx.translate(w / 2, h * 0.58); ctx.rotate(t / 2400); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.fillStyle = i % 2 ? 'rgba(255,210,80,.22)' : 'rgba(255,240,180,.12)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(w, -w * 0.09); ctx.lineTo(w, w * 0.09); ctx.fill(); }
+  ctx.restore();
+  for (let i = 0; i < 14; i++) { // 반짝이
+    const a = (i * 2.4 + t / 900) % (Math.PI * 2), r = 20 + ((i * 37) % 70), x = w / 2 + Math.cos(a) * r * 1.5, y = h * 0.55 + Math.sin(a) * r * 0.8, s = 1.5 + ((t / 200 + i) % 3);
+    ctx.fillStyle = `rgba(255,236,160,${0.4 + 0.4 * Math.sin(t / 150 + i)})`; ctx.beginPath(); ctx.arc(x, y, s, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.save(); ctx.translate(0, Math.sin(t / 400) * 3);
+  drawCocobiFit(ctx, j.look, w, h * 0.92, { time: t });
+  ctx.restore();
+  ctx.font = `${Math.round(h * 0.26)}px "Noto Sans KR", sans-serif`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  ctx.globalAlpha = 0.95; ctx.fillText(j.icon, w - 8, h - 4); ctx.globalAlpha = 1;
 }
 
 function buildPicker() {
@@ -781,6 +895,7 @@ function placeBuffs(sx, sy, avoid) {
   const box = $('buffs');
   if (!box || box.hidden) return;
   box.classList.toggle('away', !!game.pull || game.state !== 'aiming'); // 당기는 동안엔 비켜 준다 (취소 안내가 보이게)
+  $('ult')?.classList.toggle('pulling', !!game.pull);
   const host = box.offsetParent;
   if (!host) return;
   const W = host.clientWidth, H = host.clientHeight;
@@ -832,6 +947,7 @@ function onHud(h) {
   const em = shots.querySelector('em');
   em.textContent = h.shotsLeft > 0 ? `남은 ${h.shotsLeft}발` : '발사 끝';
   shots.classList.toggle('last', h.shotsLeft <= 1);
+  paintUlt(h);
   // 남은 줄에 있는 캐릭터만 고를 수 있다 (이미 쏜 캐릭터는 '사용함', 이번 판 명단에 없으면 '미출전'). 같은 캐릭터가 여럿 남으면 ×N
   for (const b of $('picker').children) {
     const n = h.queue.filter((id) => id === b.dataset.id).length;

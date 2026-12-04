@@ -228,6 +228,35 @@ export function charMods(mods, charId) {
   return m;
 }
 
+// ── 골드카드 (필살기) ─────────────────────────────────
+// 3스테이지마다 카드 후보 한 장이 골드카드로 나온다. 캐릭터마다 5장, 같은 카드는 한 번만(중첩 불가),
+// 한 캐릭터가 여러 장 가질 수는 있다. 필살기 게이지는 모두가 함께 쓰는 하나 — 가득 차면 어떤 골드카드를 쓸지 고른다.
+// 고른 필살기는 그 발사에 자동으로 발동 (1회용). 효과 구현: engine.js _applyUlt
+export const ULT_MAX = 100, ULT_SHOT = 34, ULT_KILL = 4;
+export const GOLDS = [
+  { id: 'lobi_rail',     char: 'lobi', icon: '⚡', name: '천둥 레일건',   desc: '발사 즉시 핵을 향해 일직선 초고속 돌진 — 지층·방어막을 꿰뚫고 핵에 꽂힌다 (핵 피해 ×2.2)' },
+  { id: 'lobi_chain',    char: 'lobi', icon: '🌩️', name: '번개 사슬',     desc: '처음 부딪히는 순간 번개가 외계인 8마리에게 연쇄로 튀고, 마지막엔 핵을 내리친다' },
+  { id: 'lobi_endless',  char: 'lobi', icon: '♾️', name: '무한 돌진',     desc: '번개 돌진이 3번 자동 발동, 돌진 시간 ×2.5' },
+  { id: 'lobi_thunder',  char: 'lobi', icon: '🔱', name: '뇌신 강림',     desc: '목표 행성에 번개 기둥 5개가 연달아 내리꽂힌다 (지층 + 핵 피해)' },
+  { id: 'lobi_clone',    char: 'lobi', icon: '👥', name: '전광석화 분신', desc: '로비 셋이 동시에 발사된다 — 셋 다 돌진 스킬까지' },
+  { id: 'coco_heart',    char: 'coco', icon: '💘', name: '하트 유도탄',   desc: '분열 +2발, 조각마다 유도 미사일이 되어 지층을 뚫고 핵으로 날아간다' },
+  { id: 'coco_firework', char: 'coco', icon: '🎆', name: '별빛 폭죽',     desc: '분열 +1발, 조각이 닿는 순간마다 폭죽처럼 펑! 펑!' },
+  { id: 'coco_rain',     char: 'coco', icon: '🌈', name: '무지개 소나기', desc: '목표 행성 하늘에서 무지개 탄 12발이 쏟아진다' },
+  { id: 'coco_giant',    char: 'coco', icon: '🎀', name: '거대 리본',     desc: '코코가 2.6배로 커진다 — 방벽도 부수고, 분열 조각도 거대하게' },
+  { id: 'coco_fractal',  char: 'coco', icon: '❄️', name: '끝없는 분열',   desc: '분열한 조각이 한 번 더 분열한다 (2단 분열)' },
+  { id: 'papa_mega',     char: 'papa', icon: '💣', name: '메가톤 쿵',     desc: '지각 폭발이 3배 크기, 핵 피해 ×2.5' },
+  { id: 'papa_quake',    char: 'papa', icon: '🌋', name: '지진 연쇄',     desc: '쿵! 한 뒤 같은 자리에 점점 커지는 여진이 3번' },
+  { id: 'papa_nuke',     char: 'papa', icon: '☢️', name: '핵 탄두',       desc: '유도 미사일이 되어 지층을 뚫고 핵에 꽂힌 뒤 행성 전체 대폭발' },
+  { id: 'papa_meteor',   char: 'papa', icon: '☄️', name: '운석 소환',     desc: '행성에 닿는 순간, 그 자리로 폭탄 운석 3개가 떨어진다' },
+  { id: 'papa_tank',     char: 'papa', icon: '🛡️', name: '불도저 아빠',   desc: '방어막·방벽을 부수며 지나가고, 외계인 피해 ×3, 핵 피해 ×1.4' },
+  { id: 'mama_orbital',  char: 'mama', icon: '🛰️', name: '궤도 폭격',     desc: '날아가는 동안 미니 유도 로켓 6발을 핵으로 연달아 쏜다' },
+  { id: 'mama_hole',     char: 'mama', icon: '🌀', name: '블랙홀',        desc: '행성에 닿은 자리에 블랙홀이 생겨 2초 동안 지층과 외계인을 갈아 버린다' },
+  { id: 'mama_magnet',   char: 'mama', icon: '🧲', name: '슈퍼 자석',     desc: '하늘의 별·폭탄을 전부 끌어당긴다 — 별 파워 최대 +80%' },
+  { id: 'mama_shield',   char: 'mama', icon: '🫧', name: '엄마의 방패',   desc: '방어막·방벽에 3번까지 튕겨 나오고 튕길 때마다 더 세진다, 핵 피해 ×1.5' },
+  { id: 'mama_mega',     char: 'mama', icon: '🔥', name: '메가 부스터',   desc: '로켓 부스터 3번 연속, 부스터 위력 ×1.8, 핵 피해 ×1.5' },
+];
+export const GOLD = Object.fromEntries(GOLDS.map((g) => [g.id, g]));
+
 // ── 훈장/업적 ────────────────────────────────────
 // check(ctx): ctx = { run, stats(누적, 이번 런 반영 후), skinCount, hasCritical }
 export const ACHIEVEMENTS = [

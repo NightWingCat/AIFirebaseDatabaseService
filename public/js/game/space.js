@@ -504,6 +504,20 @@ export function drawFx(ctx, ps, tk = 1) {
         ctx.globalCompositeOperation = 'source-over';
         break;
       }
+      case 'bolt': { // 번개 (지그재그) — 필살기
+        const n = 9, dx = p.x2 - p.x, dy = p.y2 - p.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+        let sd = p.seed + Math.floor((p.max - p.life) / 3) * 13;
+        const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280 - 0.5; };
+        const pts = [];
+        for (let i = 0; i <= n; i++) { const u = i / n, j = i === 0 || i === n ? 0 : rnd() * L * 0.12; pts.push([p.x + dx * u + nx * j, p.y + dy * u + ny * j]); }
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        for (const [w, col] of [[p.w * 2.4, p.color], [p.w * 0.6, '#FFFFFF']]) {
+          ctx.strokeStyle = col; ctx.lineWidth = w * (0.5 + a * 0.5); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+          for (const q of pts.slice(1)) ctx.lineTo(q[0], q[1]); ctx.stroke();
+        }
+        ctx.restore();
+        break;
+      }
       case 'sprite': ctx.globalAlpha = Math.min(1, a * 3); drawSprite(ctx, p.def, p.x, p.y, { w: p.w, t: (p.max - p.life) * BASE_DT, once: true }); break;
       case 'text': {
         const age = p.max - p.life, pop = age < 8 ? 0.6 + 0.5 * (age / 8) : 1;

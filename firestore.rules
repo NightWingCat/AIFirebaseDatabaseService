@@ -77,10 +77,12 @@ service cloud.firestore {
       match /run/{docId} {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && hasGoogle() && docId == 'current'
-          && onlyKeys(['v', 'seed', 'stage', 'score', 'kills', 'gold', 'cards', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage', 'savedAt'])
+          && onlyKeys(['v', 'seed', 'stage', 'score', 'kills', 'gold', 'cards', 'golds', 'ult', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage', 'savedAt'])
           && d().seed is int && intIn(d().stage, 1, 9999) && intIn(d().score, 0, 1000000000)
           && intIn(d().kills, 0, 1000000) && intIn(d().gold, 0, 10000000)
           && d().cards is list && d().cards.size() <= 1000
+          && (!('golds' in d()) || (d().golds is list && d().golds.size() <= 20))
+          && (!('ult' in d()) || intIn(d().ult, 0, 100))
           && intIn(d().syncedKills, 0, 1000000) && intIn(d().prevBestStage, 0, 9999)
           && d().startedAt is int && d().savedAt == request.time;
       }

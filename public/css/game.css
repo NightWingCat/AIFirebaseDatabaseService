@@ -493,3 +493,69 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
   .nk-row input { background: #2E2320; }
   .nk-msg.ok { color: #6BD66A; }
 }
+
+/* ── 골드카드 (필살기) ── 금박 카드 + 빛 훑기 + ULTIMATE 리본 */
+.card.gold { border: 3px solid #FFD34A; color: #FFF6D8;
+  background: linear-gradient(160deg, #3A2410 0%, #6B4310 30%, #B8860B 52%, #5A3608 74%, #2A170A 100%);
+  box-shadow: 0 0 0 2px #7A4E08, 0 0 24px rgba(255, 196, 40, .55), inset 0 0 18px rgba(255, 230, 140, .35); overflow: hidden; }
+.card.gold::before { content: ''; position: absolute; inset: 5px; border-radius: 15px; border: 1.5px solid rgba(255, 236, 160, .55); pointer-events: none; }
+.card.gold .ic.gold { background: radial-gradient(circle at 35% 30%, #FFF3B0, #FFC400 55%, #B87800); color: #3A2400; font-size: 34px; box-shadow: 0 0 0 4px #fff, 0 0 22px rgba(255, 210, 60, .9); z-index: 3; }
+.card.gold .art { box-shadow: 0 0 0 2px #FFD34A, 0 0 14px rgba(255, 200, 60, .5); }
+.card.gold .grp.gold { background: linear-gradient(90deg, #FFB000, #FFE45C, #FFB000); color: #3A2400; }
+.card.gold b { color: #FFE9A0; text-shadow: 0 2px 0 #5A3608, 0 0 12px rgba(255, 210, 80, .6); }
+.card.gold p { color: #FFF1C6; font-weight: 700; font-size: 13px; }
+.card.gold .who { background: rgba(255, 196, 0, .85); color: #3A2400; }
+.card.gold .g-rib { position: absolute; top: 14px; right: -34px; z-index: 4; transform: rotate(38deg); width: 130px; text-align: center; font: 900 11px Nunito, sans-serif; letter-spacing: 2px; padding: 3px 0;
+  background: linear-gradient(90deg, #FF4A4A, #FF8A3D); color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+.card.gold .g-shine { position: absolute; inset: -40% -60%; pointer-events: none; z-index: 2; mix-blend-mode: screen;
+  background: linear-gradient(115deg, transparent 42%, rgba(255, 250, 220, .75) 50%, transparent 58%); animation: goldShine 2.6s ease-in-out infinite; }
+@keyframes goldShine { 0% { transform: translateX(-45%); } 60%, 100% { transform: translateX(45%); } }
+.cards .card.gold.picked { border-color: #FFF0A0; box-shadow: 0 0 0 4px rgba(255, 220, 60, .8), 0 0 40px rgba(255, 190, 0, .8); }
+.cards.show .card.gold { animation: goldPulse 1.8s ease-in-out infinite; }
+@keyframes goldPulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.12); } }
+.card-get .card.real.gold { background: linear-gradient(160deg, #3A2410 0%, #6B4310 30%, #B8860B 52%, #5A3608 74%, #2A170A 100%); }
+.card-get .card.real.gold b { color: #FFE9A0; } .card-get .card.real.gold p { color: #FFF1C6; }
+.pf-gold { display: inline-flex; align-items: center; gap: 3px; margin: 2px 4px 2px 0; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 900;
+  background: linear-gradient(90deg, #FFB000, #FFE45C); color: #3A2400; box-shadow: 0 0 8px rgba(255, 196, 0, .5); }
+.pf-preview b.gold { color: #C98A00; }
+
+/* 필살기 게이지 + 고르기 (왼쪽 위, 캐릭터 선택 아래) */
+.ult { position: absolute; left: 12px; z-index: 3; width: min(360px, calc(100vw - 24px)); padding: 8px 10px; border-radius: 16px;
+  background: rgba(30, 20, 40, .82); border: 2px solid rgba(255, 211, 74, .35); color: #FFF3D0; backdrop-filter: blur(4px); }
+.ult.full { border-color: #FFD34A; box-shadow: 0 0 18px rgba(255, 200, 50, .55); animation: ultGlow 1.4s ease-in-out infinite; }
+@keyframes ultGlow { 50% { box-shadow: 0 0 30px rgba(255, 210, 60, .85); } }
+.ult-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.ult-lb { font-weight: 900; color: #FFD34A; white-space: nowrap; }
+.ult-track { flex: 1; height: 10px; border-radius: 999px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.ult-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #FF9A00, #FFE45C); transition: width .4s; }
+.ult.full .ult-track i { background: linear-gradient(90deg, #FFB000, #FFF6A0, #FFB000); background-size: 200% 100%; animation: ultFlow 1s linear infinite; }
+@keyframes ultFlow { to { background-position: -200% 0; } }
+.ult-bar b { font: 900 12px Nunito, sans-serif; min-width: 34px; text-align: right; color: #FFE45C; }
+.ult-hint { margin-top: 4px; font-size: 11px; opacity: .7; }
+.ult-cap { margin: 8px 0 6px; font-size: 12px; font-weight: 900; color: #FFE45C; }
+.ult-list { display: grid; gap: 6px; }
+.ult.pulling .ult-list, .ult.pulling .ult-cap { display: none; }
+.ult-card { justify-content: flex-start; gap: 8px; padding: 6px 10px; border-radius: 12px; text-align: left; width: 100%;
+  background: linear-gradient(90deg, #4A2E08, #2E1C08); border: 2px solid #B8860B; color: #FFF3D0; box-shadow: 0 3px 0 #5A3608; }
+.ult-card .uc-ic { font-size: 22px; flex: none; }
+.ult-card .uc-tx { display: grid; line-height: 1.25; min-width: 0; }
+.ult-card .uc-tx b { font-size: 13px; color: #FFE9A0; }
+.ult-card .uc-tx small { font-size: 11px; color: #E8D3A0; font-weight: 700; }
+.ult-card em { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: #FFD34A; color: #3A2400; }
+.ult-card.on { border-color: #FFF0A0; background: linear-gradient(90deg, #8A5A08, #4A2E08); box-shadow: 0 0 0 2px #FFD34A, 0 0 16px rgba(255, 210, 60, .8); }
+.ult-card:disabled { filter: grayscale(1); opacity: .45; }
+@media (prefers-color-scheme: dark) { .ult-card { background: linear-gradient(90deg, #4A2E08, #2E1C08); color: #FFF3D0; } }
+
+/* 필살기 발동 컷인 */
+.ult-cut { position: absolute; inset: 0; z-index: 12; pointer-events: none; display: grid; align-items: center; }
+.ult-cut .uc-band { display: flex; align-items: center; gap: 18px; padding: 10px 8vw; height: 150px;
+  background: linear-gradient(90deg, rgba(255, 180, 0, 0), rgba(255, 196, 0, .95) 18%, #FFE45C 50%, rgba(255, 196, 0, .95) 82%, rgba(255, 180, 0, 0));
+  transform: skewY(-6deg); animation: ucIn .35s cubic-bezier(.2, 1.4, .4, 1); box-shadow: 0 0 60px rgba(255, 200, 40, .7); }
+.ult-cut canvas { width: 140px; height: 140px; flex: none; transform: skewY(6deg); filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .25)); animation: ucFace .8s ease-out; }
+.ult-cut .uc-band > div { transform: skewY(6deg); display: grid; }
+.ult-cut small { font: 900 16px Nunito, "Noto Sans KR", sans-serif; color: #7A3E00; letter-spacing: 1px; }
+.ult-cut b { font: 900 clamp(28px, 5vw, 52px) "Noto Sans KR", sans-serif; color: #fff; -webkit-text-stroke: 2px #7A3E00; text-shadow: 0 4px 0 #7A3E00; }
+.ult-cut.out .uc-band { animation: ucOut .45s ease-in forwards; }
+@keyframes ucIn { from { transform: skewY(-6deg) translateX(-110%); } to { transform: skewY(-6deg) translateX(0); } }
+@keyframes ucOut { to { transform: skewY(-6deg) translateX(110%); opacity: 0; } }
+@keyframes ucFace { from { transform: skewY(6deg) scale(.4) rotate(-20deg); } to { transform: skewY(6deg) scale(1) rotate(0); } }

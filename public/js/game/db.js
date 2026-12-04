@@ -177,10 +177,10 @@ export async function settleRun(pl, run) {
 // 게임오버 전이라도 랭킹(최고 스테이지·최고 점수·처치 수·오늘의 점수)을 올리고,
 // 나갔다 들어와도 이어서 할 수 있게 런 상태를 남긴다.
 // 반환: { before, after, stageBefore, stageAfter } — 오늘 랭킹 순위 변화 (실패해도 게임은 계속)
-const RUN_KEYS = ['seed', 'stage', 'score', 'kills', 'gold', 'cards', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage'];
+const RUN_KEYS = ['seed', 'stage', 'score', 'kills', 'gold', 'cards', 'golds', 'ult', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage'];
 export function runSnapshot(run) {
   const o = { v: 1 };
-  for (const k of RUN_KEYS) o[k] = k === 'cards' ? [...run.cards] : Math.round(run[k] || 0);
+  for (const k of RUN_KEYS) o[k] = k === 'cards' || k === 'golds' ? [...(run[k] || [])] : Math.round(run[k] || 0);
   return o;
 }
 
