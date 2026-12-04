@@ -227,6 +227,8 @@ h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .tabs button { padding: 6px 14px; border-radius: 999px; font-size: 14px; box-shadow: none; }
 .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.tabs button.got { animation: tabGot .6s ease-in-out 4; box-shadow: 0 0 0 2px #FFD34A, 0 0 12px rgba(255, 211, 74, .7); } /* 뽑힌 스킨의 캐릭터 탭 (지금 탭이 아니면) */
+@keyframes tabGot { 50% { transform: scale(1.08); } }
 .skin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; overflow-y: auto; padding: 2px; }
 .skin { background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
 .skin canvas { width: 110px; height: 92px; }

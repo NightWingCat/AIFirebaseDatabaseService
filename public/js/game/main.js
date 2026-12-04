@@ -1198,8 +1198,8 @@ async function doGacha(pickup) {
     const s = SKIN[r.skinId];
     $('sk-gold').textContent = fmt(pl.gold);
     await playGacha($('app'), { skin: s, kind: r.kind, level: r.level, refund: DUP_REFUND, fx: skinFxLines(s.id, r.level || 1), pickup });
-    skinTab = s.charId;
-    renderSkins();
+    renderSkins(); // 뽑기를 한 캐릭터 탭에 그대로 머문다 (뽑힌 스킨이 다른 캐릭터 것이면 그 탭만 잠깐 반짝)
+    if (s.charId !== skinTab) { const tb = $('sk-tabs').children[CHARACTERS.findIndex((c) => c.id === s.charId)]; if (tb) { tb.classList.add('got'); setTimeout(() => tb.classList.remove('got'), 2400); } }
     paintPicker();
   } catch (e) { toast(e.message); }
   btns.forEach((b) => (b.disabled = pl.gold < GACHA_COST));
