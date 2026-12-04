@@ -135,12 +135,26 @@ export function outOfBounds(b, pl) {
 //      b.gk / b.pk / b.cap 을 onStep 에서 바꾸면 중력 · 최고 속도를 덮어쓴다 (스킬 미리보기용),
 //      body.gm 중력 배율(활강 스킨), shield 방어막·방벽에 튕기는 횟수(비눗방울 스킨) }
 //  surfR(a, k): k 번째 행성의 깎인 표면. hit.pi = 맞은 행성 번호
+// 유도 비행 한 스텝 (엔진 · 미리보기 공용) — 오래 날수록 · 가까울수록 더 급하게 꺾는다
+// h: { tx, ty, speed, turn, acc, delay }, age: 발사 후 ms
+export function steerStep(b, h, tx, ty, age) {
+  const cur = Math.atan2(b.vy, b.vx), want = Math.atan2(ty - b.y, tx - b.x);
+  let da = ((want - cur + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  const a = age - (h.delay || 0), dist = Math.hypot(tx - b.x, ty - b.y);
+  const turn = a < 0 ? 0 : Math.min(0.7, h.turn * (1 + a / 500) + (dist < 600 ? 0.25 * (1 - dist / 600) : 0));
+  da = clamp(da, -turn, turn);
+  const sp = Math.min(h.speed, Math.hypot(b.vx, b.vy) + (h.acc || 1));
+  b.vx = Math.cos(cur + da) * sp; b.vy = Math.sin(cur + da) * sp;
+}
+
 export function simulate(world, vx, vy, o = {}) {
   let r = o.r ?? 24;
   const r0 = r, its = o.items ? o.items.filter((q) => q.type === 'boost' || q.type === 'grow') : null, picked = [];
   let boostLeft = 0, shieldLeft = o.shield || 0;
   const every = o.every ?? 3, maxSteps = o.maxSteps ?? 800;
-  const pl = planetsOf(world), h = world.home, walls = world.walls || [];
+  const pl = planetsOf(world), h = world.home;
+  let walls = world.walls || [];
+  const breaks = []; // 필살기: 부수거나(breakWalls) 뚫고(ghost) 지나간 벽 자리
   const st0 = o.from || world.sling;
   const b = { x: st0.x, y: st0.y, vx, vy, r: 0 };
   if (o.body) Object.assign(b, o.body);
@@ -148,7 +162,8 @@ export function simulate(world, vx, vy, o = {}) {
   let hit = null, end = 'out', blockAt = null;
   let minX = b.x, maxX = b.x, minY = b.y, maxY = b.y;
   outer: for (let i = 1; i <= maxSteps; i++) {
-    applyGravity(b, pl, (b.gk ?? (boostLeft > 0 ? 0.3 : 1)) * (b.gm ?? 1), b.pk ?? 1);
+    if (o.steer) o.steer(b, i); // 유도 필살기: 중력 대신 목표로 꺾는다
+    else applyGravity(b, pl, (b.gk ?? (boostLeft > 0 ? 0.3 : 1)) * (b.gm ?? 1), b.pk ?? 1);
     if (boostLeft > 0) boostLeft--;
     const sp = Math.hypot(b.vx, b.vy), cap = b.cap ?? MAX_SPEED * (boostLeft > 0 ? 1.15 : 1);
     if (sp > cap) { b.vx *= cap / sp; b.vy *= cap / sp; }
@@ -164,7 +179,10 @@ export function simulate(world, vx, vy, o = {}) {
         }
       }
       const c = wallContact(b.x, b.y, r, walls, pl);
-      if (c) {
+      if (c && o.breakWalls && c.w.type !== 'cushion' && (o.breakWalls === 'all' || o.breakWalls.includes(c.w.type))) {
+        breaks.push({ x: b.x, y: b.y, type: c.w.type, ghost: !!o.ghost });
+        walls = walls.filter((w) => w !== c.w);
+      } else if (c) {
         if (c.w.type === 'cushion') { reflect(b, c); bounces.push({ x: b.x, y: b.y, i: pts.length / 2, w: walls.indexOf(c.w) }); }
         else if (shieldLeft > 0) { shieldLeft--; reflect(b, c, BUBBLE_E); bounces.push({ x: b.x, y: b.y, i: pts.length / 2, w: walls.indexOf(c.w), bubble: true }); }
         else { end = 'blocked'; blockAt = { x: b.x, y: b.y }; break outer; }
@@ -174,6 +192,7 @@ export function simulate(world, vx, vy, o = {}) {
         if (q.gone) continue;
         const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy);
         if (d - r > q.R) continue;
+        if (o.phase) { if (d - r * 0.6 < q.coreR) { hit = { x: b.x, y: b.y, pi: k, core: true }; end = 'hit'; break outer; } continue; } // 지층을 뚫고 핵까지
         // 엔진(_cellAt)과 같은 기준: 총알 반지름의 3/4 만큼 파고들어야 맞은 것 (스치기만 하면 지나간다)
         if (d - r * 0.75 < (o.surfR ? o.surfR(Math.atan2(dy, dx), k) : q.R)) { hit = { x: b.x, y: b.y, pi: k }; end = 'hit'; break outer; }
       }
@@ -182,10 +201,10 @@ export function simulate(world, vx, vy, o = {}) {
     if (every && i % every === 0) pts.push(b.x, b.y);
     b.r = r;
     if (o.onStep && o.onStep(b, i)) { end = 'skill'; break; }
-    if (i > 12 && Math.hypot(b.x - h.cx, b.y - h.cy) < h.r + r * 0.6) { end = 'ground'; break; }
+    if (!o.steer && i > 12 && Math.hypot(b.x - h.cx, b.y - h.cy) < h.r + r * 0.6) { end = 'ground'; break; }
     if (outOfBounds(b, pl)) break;
   }
   if (every) pts.push(b.x, b.y);
   minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x); minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y);
-  return { pts, hit, bounces, end, blockAt, picked, apex: minY, box: [minX, minY, maxX, maxY], at: { x: b.x, y: b.y, vx: b.vx, vy: b.vy, r } };
+  return { pts, hit, bounces, breaks, walls, end, blockAt, picked, apex: minY, box: [minX, minY, maxX, maxY], at: { x: b.x, y: b.y, vx: b.vx, vy: b.vy, r } };
 }

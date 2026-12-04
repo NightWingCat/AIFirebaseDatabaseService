@@ -559,3 +559,23 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
 @keyframes ucIn { from { transform: skewY(-6deg) translateX(-110%); } to { transform: skewY(-6deg) translateX(0); } }
 @keyframes ucOut { to { transform: skewY(-6deg) translateX(110%); opacity: 0; } }
 @keyframes ucFace { from { transform: skewY(6deg) scale(.4) rotate(-20deg); } to { transform: skewY(6deg) scale(1) rotate(0); } }
+
+/* 필살기 [사용] 버튼 — 쓸 수 있으면 통통 튀고 파동이 주기적으로 퍼진다 */
+.ult-card { position: relative; overflow: visible; }
+.ult-card .uc-use { position: relative; margin-left: auto; flex: none; align-self: center; padding: 7px 14px; border-radius: 999px; font: 900 14px "Noto Sans KR", sans-serif;
+  background: linear-gradient(180deg, #FFF3A0, #FFC400 60%, #E09A00); color: #3A2400; border: 2px solid #fff; box-shadow: 0 3px 0 #9A6400, 0 0 14px rgba(255, 210, 60, .8); }
+.ult.ready .ult-card:not(:disabled) .uc-use { animation: useBounce 1.1s cubic-bezier(.3, 1.8, .5, 1) infinite; }
+.ult.ready .ult-card:not(:disabled) .uc-use::before, .ult.ready .ult-card:not(:disabled) .uc-use::after {
+  content: ''; position: absolute; inset: -2px; border-radius: inherit; border: 3px solid #FFD34A; pointer-events: none; animation: useWave 1.6s ease-out infinite; }
+.ult.ready .ult-card:not(:disabled) .uc-use::after { animation-delay: .8s; }
+@keyframes useBounce { 0%, 55%, 100% { transform: translateY(0) scale(1); } 20% { transform: translateY(-5px) scale(1.08); } 38% { transform: translateY(0) scale(.96); } }
+@keyframes useWave { 0% { transform: scale(1); opacity: .95; } 100% { transform: scale(1.9, 2.3); opacity: 0; } }
+.ult.ready .ult-card:not(:disabled) { border-color: #FFD34A; animation: cardGlow 1.6s ease-in-out infinite; }
+@keyframes cardGlow { 50% { box-shadow: 0 3px 0 #5A3608, 0 0 18px rgba(255, 210, 60, .75); } }
+.ult-card.on .uc-use { background: #fff; color: #9A3A00; box-shadow: 0 3px 0 #9A6400; }
+.ult-card:hover .uc-use { filter: brightness(1.08); }
+.ult-call { display: inline-block; animation: callBob 1s ease-in-out infinite; }
+.ult-call b { color: #fff; background: #E09A00; padding: 0 6px; border-radius: 6px; }
+@keyframes callBob { 50% { transform: translateY(-3px); } }
+.ult.pop { animation: ultPop .5s cubic-bezier(.2, 1.8, .4, 1), ultGlow 1.4s ease-in-out .5s infinite; }
+@keyframes ultPop { 0% { transform: scale(.9); } 60% { transform: scale(1.06); } 100% { transform: scale(1); } }
