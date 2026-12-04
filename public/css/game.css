@@ -124,6 +124,15 @@ h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
   radial-gradient(circle at 62% 40%, rgba(255,255,255,.7) 0 1.5px, transparent 2.5px),
   linear-gradient(180deg, #2A2357, #4A3C8C); }
 .card .art canvas { display: block; width: 100%; height: auto; aspect-ratio: 22 / 15; }
+/* 👍 추천 (카드 부족 캐릭터) — 그림 오른쪽 위 배지 + 카드 테두리가 은은하게 맥동 */
+.card .rec-tag { position: absolute; right: 6px; bottom: 6px; z-index: 2; /* 아래 오른쪽 — 위 오른쪽은 골드카드 ULTIMATE 리본 자리 */ display: flex; flex-direction: column; align-items: center; line-height: 1.1;
+  padding: 3px 8px 4px; border-radius: 10px; background: #D8414F; color: #fff; box-shadow: 0 2px 0 rgba(0,0,0,.35), 0 0 0 1.5px #FFB3BC; animation: recBob 1.6s ease-in-out infinite; }
+.card .rec-tag strong { font-size: 12px; font-weight: 900; }
+.card .rec-tag small { font-size: 9.5px; font-weight: 800; opacity: .92; }
+.card.rec:not(.gold) { box-shadow: 0 0 0 2px rgba(255, 120, 135, .85), 0 0 18px rgba(255, 90, 110, .45); }
+.cards.show .card.rec:not(.gold):not(.picked) { animation: recGlow 1.6s ease-in-out infinite; } /* 골드카드는 자기 금빛 맥동 그대로 — 배지만 */
+@keyframes recBob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+@keyframes recGlow { 0%, 100% { box-shadow: 0 0 0 2px rgba(255, 120, 135, .7), 0 0 10px rgba(255, 90, 110, .3); } 50% { box-shadow: 0 0 0 3px rgba(255, 140, 150, 1), 0 0 24px rgba(255, 90, 110, .6); } }
 .card .who { position: absolute; left: 8px; top: 8px; font-size: 11px; font-weight: 900; color: #fff; background: rgba(0, 0, 0, .45); padding: 2px 8px; border-radius: 999px; }
 .card .grp { font-size: 11px; font-weight: 900; letter-spacing: 1px; padding: 2px 8px; border-radius: 999px; color: #fff; margin-top: 4px; }
 .card .grp.growth { background: var(--blue); } .card .grp.scale { background: var(--green); } .card .grp.power { background: var(--red); }
@@ -516,8 +525,11 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
   background: repeating-conic-gradient(rgba(255, 236, 160, .55) 0 8deg, transparent 8deg 22deg); animation: gRays 9s linear infinite; }
 @keyframes gRays { to { rotate: 360deg; } }
 .card.gold > .art, .card.gold > b, .card.gold > p, .card.gold > .grp, .card.gold > .g-swap { position: relative; z-index: 1; }
-.cards.show .card.gold.reveal { animation: goldReveal .6s cubic-bezier(.2, 1.6, .4, 1), goldPulse 1.8s ease-in-out .6s infinite; }
-@keyframes goldReveal { 0% { transform: scale(1.25); filter: brightness(2.2); } 100% { transform: scale(1); filter: brightness(1); } }
+/* 골드카드는 자기 차례(팡!)가 올 때까지 숨어 있다가, 팡! 하는 그 순간 튀어나온다 — 일반 카드의 미끄러져 들어오는 전환은 쓰지 않음 */
+.cards .card.gold { transition: border-color .15s, opacity .2s, transform .2s; }
+.cards.show .card.gold:not(.reveal) { opacity: 0; transform: scale(.55); pointer-events: none; }
+.cards.show .card.gold.reveal { animation: goldReveal .5s cubic-bezier(.2, 1.5, .4, 1), goldPulse 1.8s ease-in-out .5s infinite; }
+@keyframes goldReveal { 0% { opacity: 0; transform: scale(1.4); filter: brightness(2.6); } 18% { opacity: 1; } 100% { opacity: 1; transform: scale(1); filter: brightness(1); } }
 .g-burst { position: fixed; z-index: 70; width: 0; height: 0; pointer-events: none; }
 .g-burst .ring { position: absolute; left: -70px; top: -70px; width: 140px; height: 140px; border-radius: 50%; border: 7px solid #FFE45C; animation: sring .6s ease-out forwards; }
 .g-burst .flash { position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 240, .95), rgba(255, 210, 80, 0) 65%); animation: sflash .45s ease-out forwards; }

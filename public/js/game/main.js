@@ -420,6 +420,18 @@ function showCards(bonus, gold, res) {
   box.innerHTML = '';
   box.classList.remove('show', 'has-pick');
   const label = { growth: '캐릭터 성장', scale: '크기', power: '위력' };
+  // 👍 추천: 카드 현황의 '카드 부족' 캐릭터 카드 (골드카드는 아직 골드카드가 없는 캐릭터)
+  const { low } = cardCounts();
+  const recOf = (c, char) => !char ? null
+    : c.gold ? (!(run.golds || []).some((id) => GOLD[id].char === char) && (run.golds || []).length ? '골드카드 없음' : null)
+    : low.has(char) ? '카드 부족' : null;
+  const addRec = (b, why) => {
+    if (!why) return;
+    b.classList.add('rec');
+    const t = document.createElement('span'); t.className = 'rec-tag';
+    t.innerHTML = `<strong>👍 추천</strong><small>${why}</small>`; // <b> 는 카드 제목이 쓴다
+    b.querySelector('.art').append(t);
+  };
   picks.forEach(({ card: c, char }, k) => {
     const ch = char ? CHAR[char] : null;
     const b = document.createElement('button');
@@ -437,6 +449,7 @@ function showCards(bonus, gold, res) {
       const job = { cv: b.querySelector('canvas'), gold: true, icon: c.icon, look: SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`] };
       b._art = job;
       cardArt(job);
+      addRec(b, recOf(c, char));
       const cur = (run.golds || []).find((id) => GOLD[id].char === ch.id);
       if (cur) { // 이미 장착 중인 골드카드가 있으면 카드에 표시
         const tag = document.createElement('span'); tag.className = 'g-swap';
@@ -477,6 +490,7 @@ function showCards(bonus, gold, res) {
     const job = { cv, id: c.id, look: ch ? lookOf(ch.id) : null, family: CHARACTERS.map((cc) => lookOf(cc.id)) };
     b._art = job;
     cardArt(job);
+    addRec(b, recOf(c, char));
     // 탭하면 고르기만 — [최종 선택]을 눌러야 확정
     b.onclick = () => {
       if (!box.classList.contains('show') || picked?.done) return;
@@ -517,7 +531,8 @@ function showCards(bonus, gold, res) {
   };
   setTimeout(() => {
     box.classList.add('show'); sfx('card', { vol: 0.5 });
-    [...box.querySelectorAll('.card.gold')].forEach((el, i) => setTimeout(() => goldReveal(el), 120 + i * 230));
+    // 골드카드는 한 장씩 — 카드가 나타나는 바로 그 순간에 팡! (같은 프레임 · 같은 간격)
+    [...box.querySelectorAll('.card.gold')].forEach((el, i) => setTimeout(() => requestAnimationFrame(() => goldReveal(el)), 150 + i * 340));
   }, 350 + 3 * 420 + 250);
   renderParty(picks);
   show('ov-cards');
@@ -586,6 +601,15 @@ function fadeTo(next) {
 // 카드 고르기 아래 별도 프레임: 캐릭터별 카드 현황 — 누구 카드를 고를지 판단용
 //  얼굴 · 카드 수 · 받은 카드 아이콘(×k) · 합계 강화 · [이번 후보 / 카드 부족] · 고른 카드를 받으면 어떻게 바뀌는지 미리보기
 let partyCtx = null;
+// 캐릭터마다 받은 일반 카드 수 + 카드가 가장 적은 캐릭터들 (다른 캐릭터보다 적을 때만 = '카드 부족')
+function cardCounts() {
+  const byChar = {};
+  for (const e of run.cards) { const [id, ch] = e.split('@'); if (ch) ((byChar[ch] ||= new Map()).set(id, ((byChar[ch].get(id)) || 0) + 1)); }
+  const counts = CHARACTERS.map((c) => [...(byChar[c.id]?.values() || [])].reduce((a, b) => a + b, 0));
+  const lo = Math.min(...counts), uneven = lo < Math.max(...counts);
+  const low = new Set(uneven ? CHARACTERS.filter((c, i) => counts[i] === lo).map((c) => c.id) : []);
+  return { byChar, counts, lo, uneven, low };
+}
 function partyStats(per) {
   return BUFF_STATS.filter(([k]) => k !== 'extraShots' && Math.abs(per[k] || 0) > 1e-6).map(([k, label, f]) => ({ k, label, v: per[k], f }));
 }
@@ -593,11 +617,8 @@ const statTxt = (s, v = s.v) => { const t = s.f(Math.abs(v)); return t.startsWit
 function renderParty(picks) {
   const box = $('party');
   const offered = new Set(picks.flatMap(({ card, char }) => (card.global ? CHARACTERS.map((c) => c.id) : [char])));
-  const byChar = {};
-  for (const e of run.cards) { const [id, ch] = e.split('@'); if (ch) ((byChar[ch] ||= new Map()).set(id, ((byChar[ch].get(id)) || 0) + 1)); }
+  const { byChar, counts, lo, uneven } = cardCounts();
   const glob = run.cards.filter((e) => !e.includes('@')).length;
-  const counts = CHARACTERS.map((c) => [...(byChar[c.id]?.values() || [])].reduce((a, b) => a + b, 0));
-  const lo = Math.min(...counts), uneven = lo < Math.max(...counts);
   box.innerHTML = `<div class="pf-head"><b>캐릭터별 카드 현황</b><span>테두리 = 이번에 받을 수 있는 캐릭터 · 카드를 고르면 바뀌는 능력치가 미리 보여요</span>${glob ? `<em>모두에게: 추가 장전 ×${glob}</em>` : ''}</div><div class="pf-grid"></div>`;
   const grid = box.querySelector('.pf-grid');
   CHARACTERS.forEach((c, i) => {
@@ -845,10 +866,11 @@ function ultCutIn(g) {
 function goldReveal(card) {
   if (!card.isConnected) return;
   card.classList.remove('reveal'); void card.offsetWidth; card.classList.add('reveal');
+  // 터지는 자리 = 카드 가운데 (등장 중 크기 변화는 가운데 기준이라 중심은 그대로) — 그림 쪽으로 살짝 위
   const r = card.getBoundingClientRect();
   const fx = document.createElement('div');
   fx.className = 'g-burst';
-  fx.style.left = `${r.left + r.width / 2}px`; fx.style.top = `${r.top + r.height * 0.42}px`;
+  fx.style.left = `${r.left + r.width / 2}px`; fx.style.top = `${r.top + r.height / 2 - card.offsetHeight * 0.1}px`;
   fx.innerHTML = '<span class="ring"></span><span class="flash"></span>';
   for (let k = 0; k < 16; k++) {
     const sp = document.createElement('i'), a = (k / 16) * Math.PI * 2 + Math.random() * 0.3, d = 110 + Math.random() * 90;
