@@ -247,6 +247,7 @@ export class Game {
     this.pull = null; this._preview = null; this.bubble = null;
     stretchEnd();
     this.charId = this.actors[0].id;
+    if (this.armed && GOLD[this.armed]?.char !== this.charId) this.armed = null; // 교체하면 다른 캐릭터의 필살기 장전 해제
     this._layoutLineup();
     // 내려가는 쪽이 먼저 뛰어내리고, 조금 뒤 새 타자가 올라온다
     if (old.path.length) { old.path[0].t0 = this.time; old.path[0].h = 80; }
@@ -697,6 +698,8 @@ export class Game {
     this._skinLaunch(p, st);
     const v = capLaunch({ vx: p.vx, vy: p.vy }, this._world()); // 하늘 천장 — 미리보기와 같은 값
     p.vx = v.vx; p.vy = v.vy;
+    // 장전한 필살기는 그 캐릭터가 쏠 때만 — 어떤 경로로든 다른 캐릭터로 바뀌었으면 해제 (게이지도 그대로)
+    if (this.armed && (GOLD[this.armed]?.char !== this.charId || (this.ult[this.charId] || 0) < ULT_MAX)) this.armed = null;
     if (this.armed) {
       const g = GOLD[this.armed];
       this.armed = null;
@@ -1666,6 +1669,7 @@ export class Game {
           this.projectiles = [];
           for (const it of this.items) { it.pulled = false; it.vx = it.vy = 0; }
           if (this.actors?.[0]) this.charId = this.actors[0].id;
+          if (this.armed && GOLD[this.armed]?.char !== this.charId) this.armed = null;
           this._enter('aiming');
           this._layoutLineup();
         } else this._finish(false);
