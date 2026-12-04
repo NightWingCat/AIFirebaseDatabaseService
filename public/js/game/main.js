@@ -1,6 +1,7 @@
 // 게임 화면 흐름 — 메뉴 · 런(로그라이크) · 카드 선택 · 결과 · 스킨/뽑기 · 랭킹 · 훈장 · Slack
 import { cardIcon } from './icons.js';
 import { drawCardArt } from './cardart.js';
+import { drawGoldScene } from './goldart.js';
 import { playGacha } from './gachafx.js';
 import { ready, checkAdmin, logout } from '../auth.js';
 import { Game, drawCocobiFit, preloadBackgrounds } from './engine.js';
@@ -446,7 +447,7 @@ function showCards(bonus, gold, res) {
       b.querySelector('b').textContent = `${c.name} : ${ch.name}`;
       b.querySelector('p').textContent = c.desc;
       b.querySelector('.who').textContent = `${ch.name} 필살기`;
-      const job = { cv: b.querySelector('canvas'), gold: true, icon: c.icon, look: SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`] };
+      const job = { cv: b.querySelector('canvas'), gold: true, id: c.id, icon: c.icon, look: SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`] };
       b._art = job;
       cardArt(job);
       addRec(b, recOf(c, char));
@@ -570,7 +571,7 @@ function cardArt(job) {
     const t = performance.now() - t0;
     for (const j of artJobs) {
       if (!j.cv.isConnected || !j.cv.offsetParent) { artJobs.delete(j); continue; } // 닫힌 창은 그만
-      if (j.gold) drawGoldArt(j.cv.getContext('2d'), j.cv.width, j.cv.height, j, t);
+      if (j.gold) drawGoldScene(j.cv.getContext('2d'), j.cv.width, j.cv.height, j, t); // 필살기마다 한 장면 (goldart.js)
       else drawCardArt(j.cv.getContext('2d'), j.cv.width, j.cv.height, j.id, j.look, j.family, t);
     }
     artRaf = artJobs.size ? requestAnimationFrame(tick) : 0;
@@ -904,26 +905,6 @@ function goldReveal(card) {
   setTimeout(() => fx.remove(), 1000);
   sfx('star', { vol: 0.7, rate: 0.8 + Math.random() * 0.2 }); sfx('planet_hit', { vol: 0.5, rate: 1.2 });
 }
-// 골드카드 그림: 짙은 우주 + 도는 금빛 빛줄기 + 캐릭터 + 큰 아이콘
-function drawGoldArt(ctx, w, h, j, t) {
-  ctx.clearRect(0, 0, w, h);
-  const bg = ctx.createRadialGradient(w / 2, h * 0.55, 4, w / 2, h * 0.55, w * 0.75);
-  bg.addColorStop(0, '#5A3A0A'); bg.addColorStop(0.55, '#2A1640'); bg.addColorStop(1, '#0E0820');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-  ctx.save(); ctx.translate(w / 2, h * 0.58); ctx.rotate(t / 2400); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.fillStyle = i % 2 ? 'rgba(255,210,80,.22)' : 'rgba(255,240,180,.12)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(w, -w * 0.09); ctx.lineTo(w, w * 0.09); ctx.fill(); }
-  ctx.restore();
-  for (let i = 0; i < 14; i++) { // 반짝이
-    const a = (i * 2.4 + t / 900) % (Math.PI * 2), r = 20 + ((i * 37) % 70), x = w / 2 + Math.cos(a) * r * 1.5, y = h * 0.55 + Math.sin(a) * r * 0.8, s = 1.5 + ((t / 200 + i) % 3);
-    ctx.fillStyle = `rgba(255,236,160,${0.4 + 0.4 * Math.sin(t / 150 + i)})`; ctx.beginPath(); ctx.arc(x, y, s, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.save(); ctx.translate(0, Math.sin(t / 400) * 3);
-  drawCocobiFit(ctx, j.look, w, h * 0.92, { time: t });
-  ctx.restore();
-  ctx.font = `${Math.round(h * 0.26)}px "Noto Sans KR", sans-serif`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-  ctx.globalAlpha = 0.95; ctx.fillText(j.icon, w - 8, h - 4); ctx.globalAlpha = 1;
-}
-
 function buildPicker() {
   const box = $('picker');
   box.innerHTML = '';
