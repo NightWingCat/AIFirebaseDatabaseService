@@ -6,7 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { mergeDifficulty } from './difficulty.js';
 import {
-  SKINS, SKIN, GRADES, GRADE, DEFAULT_EQUIPPED, CHARACTERS, GACHA_COST, DUP_REFUND, MAX_SKIN_LEVEL, enhanceCost, ACHIEVEMENTS, PICKUP_RATES, pickupChar,
+  SKINS, SKIN, GRADES, GRADE, DEFAULT_EQUIPPED, CHARACTERS, GACHA_COST, DUP_REFUND, MAX_SKIN_LEVEL, enhanceCost, ACHIEVEMENTS, PICKUP_RATES, pickupChar, normUlt,
 } from './data.js';
 
 const EMPTY_STATS = { bestStage: 0, bestScore: 0, totalKills: 0, totalRuns: 0, totalScore: 0 };
@@ -180,7 +180,7 @@ export async function settleRun(pl, run) {
 const RUN_KEYS = ['seed', 'stage', 'score', 'kills', 'gold', 'cards', 'golds', 'ult', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage'];
 export function runSnapshot(run) {
   const o = { v: 1 };
-  for (const k of RUN_KEYS) o[k] = k === 'cards' || k === 'golds' ? [...(run[k] || [])] : Math.round(run[k] || 0);
+  for (const k of RUN_KEYS) o[k] = k === 'cards' || k === 'golds' ? [...(run[k] || [])] : k === 'ult' ? normUlt(run.ult) : Math.round(run[k] || 0);
   return o;
 }
 

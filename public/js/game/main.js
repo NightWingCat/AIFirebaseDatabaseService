@@ -11,7 +11,7 @@ import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
   CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, charMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST, GRADES, PICKUP_RATES, DUP_REFUND,
-  ACH_MEDAL, ALIEN_LOOKS, GOLDS, GOLD, GOLD_RENAMED, ULT_MAX,
+  ACH_MEDAL, ALIEN_LOOKS, GOLDS, GOLD, GOLD_RENAMED, ULT_MAX, normUlt,
 } from './data.js';
 import {
   watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchMyRank, todayPickup, msToReset, createSlackLinkCode, shareToSlack, skinCount,
@@ -268,7 +268,7 @@ const confirmQuit = () => true; // 런 도중 새 출격 = 현재 런 포기 (�
 // ── 런 ───────────────────────────────────────────
 function newRun(seed, practice) {
   return {
-    seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], golds: [], ult: 0, mods: freshMods(), stars: 0, bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
+    seed, stage: 1, score: 0, kills: 0, gold: 0, cards: [], golds: [], ult: normUlt(0), mods: freshMods(), stars: 0, bossKills: 0, bestMultiKill: 0, lastShotClears: 0,
     startedAt: Date.now(), practice, syncedKills: 0, prevBestStage: pl.stats.bestStage,
   };
 }
@@ -281,6 +281,7 @@ function restoreRun(d) {
     for (const id0 of d.golds || []) { const id = GOLD_RENAMED[id0] || id0; if (GOLD[id]) by[GOLD[id].char] = id; }
     r.golds = Object.values(by);
   }
+  r.ult = normUlt(d.ult); // 캐릭터마다 따로 (예전 저장은 숫자 하나)
   for (const e of d.cards || []) {
     const [id, ch] = e.split('@');
     if (!CARD[id]) continue;
@@ -345,7 +346,7 @@ function onStageEnd(res) {
   run.kills += res.kills;
   run.bossKills += res.bossKills;
   run.bestMultiKill = Math.max(run.bestMultiKill, res.bestMultiKill);
-  run.ult = Math.round(res.ult || 0); // 필살기 게이지는 다음 스테이지로 이어진다
+  run.ult = normUlt(res.ult); // 캐릭터마다의 필살기 게이지는 다음 스테이지로 이어진다
   if (res.cleared && res.lastShotClear) run.lastShotClears++;
   if (!res.cleared) { sfx('fail'); setTimeout(() => endRun('fail'), 600); return; }
   sfx('clear'); setTimeout(() => sfx('firework'), 350);
@@ -499,7 +500,7 @@ function showCards(bonus, gold, res) {
     picked.done = true;
     btn.disabled = true;
     if (picked.c.gold) {
-      if (!run.golds.length) run.ult = ULT_MAX; // 첫 골드카드는 게이지를 가득 채워 준다 — 바로 써 볼 수 있게
+      if (!run.golds.length) run.ult = { ...normUlt(run.ult), [picked.c.char]: ULT_MAX }; // 첫 골드카드는 그 캐릭터 게이지를 가득 — 바로 써 볼 수 있게
       run.golds = run.golds.filter((id) => GOLD[id].char !== picked.c.char); // 캐릭터마다 1장 — 있던 건 교체
       run.golds.push(picked.c.id);
     } else {
@@ -788,7 +789,7 @@ function setPlayUi(on) {
 }
 
 // ── 필살기 (골드카드) ─────────────────────────────
-// 게이지(모두 공유)가 차면 조준 전에 어떤 골드카드를 쓸지 고른다 → 그 발사에 자동 발동
+// 캐릭터(총알)마다 게이지가 따로 — 새총에 올라탄 캐릭터의 게이지가 차면 조준 전에 골드카드를 고른다 → 그 발사에 자동 발동
 function paintUlt(h) {
   const box = $('ult');
   // 지금 새총에 올라탄 캐릭터의 골드카드만 (그 캐릭터를 골랐을 때만 패널이 보인다)
@@ -798,7 +799,8 @@ function paintUlt(h) {
   const pk = $('picker');
   box.style.top = `${pk.offsetTop + pk.offsetHeight + 10}px`;
   const full = h.ult >= ULT_MAX, ready = full && h.state === 'aiming' && !game.pull;
-  const key = [Math.floor(h.ult), ready, h.armed, h.queue.join(), golds.join(), h.charId].join('|');
+  const others = h.queue.slice(h.state === 'aiming' ? 1 : 0).filter((c, i, a) => c !== h.charId && a.indexOf(c) === i && (run.golds || []).some((id) => GOLD[id].char === c));
+  const key = [Math.floor(h.ult), ready, h.armed, h.queue.join(), golds.join(), h.charId, others.map((c) => Math.floor(h.ults?.[c] || 0)).join()].join('|');
   if (key === ultKey) return;
   ultKey = key;
   box.classList.toggle('full', full);
@@ -808,7 +810,9 @@ function paintUlt(h) {
   ultWasReady = ready;
   const left = new Set(h.queue);
   box.innerHTML = `<div class="ult-bar"><span class="ult-lb">⚡ ${CHAR[h.charId].name} 필살기</span><div class="ult-track"><i style="width:${Math.min(100, h.ult)}%"></i></div><b>${full ? 'MAX' : `${Math.floor(h.ult)}%`}</b></div>
-    ${!full ? `<div class="ult-hint">발사 +${34} · 처치 +4 — 가득 차면 골드카드를 골라 써요</div>` : ''}
+    ${!full ? `<div class="ult-hint">${CHAR[h.charId].name}가 쏠 때 +34 · 처치 +4 — 총알마다 따로 차요</div>` : ''}
+    ${h.queue.filter((c) => c === h.charId).length > 1 ? `<div class="ult-hint">⚠️ ${CHAR[h.charId].name}가 줄에 ${h.queue.filter((c) => c === h.charId).length}번 — 게이지 하나를 나눠 써요 (먼저 쓰면 뒤 총알은 다시 채워야 해요)</div>` : ''}
+    ${others.length ? `<div class="ult-others">${others.map((c) => { const v = Math.floor(h.ults?.[c] || 0); return `<span class="uo${v >= ULT_MAX ? ' max' : ''}" style="--cc:${CHAR[c].color}"><b>${CHAR[c].name}</b><i><u style="width:${Math.min(100, v)}%"></u></i>${v >= ULT_MAX ? 'MAX' : v + '%'}</span>`; }).join('')}</div>` : ''}
     ${ready ? `<div class="ult-cap">${h.armed ? '✅ 장전 완료 — 새총을 당겨 쏘면 자동 발동!' : '<span class="ult-call">👇 필살기 준비 완료! <b>[사용]</b>을 눌러요</span>'}</div>
       <div class="ult-list">${golds.map((id) => { const g = GOLD[id], ok = left.has(g.char); return `<button type="button" class="ult-card${h.armed === id ? ' on' : ''}" data-id="${id}" ${ok ? '' : 'disabled'} style="--cc:${CHAR[g.char].color}" title="${g.desc}">
         <span class="uc-ic">${g.icon}</span><span class="uc-tx"><b>${g.name}</b><small>${g.desc}</small></span><span class="uc-use">${h.armed === id ? '취소' : '사용!'}</span></button>`; }).join('')}</div>` : ''}`;

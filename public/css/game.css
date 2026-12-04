@@ -575,6 +575,13 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
 @keyframes ultFlow { to { background-position: -200% 0; } }
 .ult-bar b { font: 900 12px Nunito, sans-serif; min-width: 34px; text-align: right; color: #FFE45C; }
 .ult-hint { margin-top: 4px; font-size: 11px; opacity: .7; }
+.ult-others { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; font-size: 10.5px; font-weight: 800; opacity: .85; }
+.ult-others .uo { display: inline-flex; align-items: center; gap: 4px; }
+.ult-others .uo b { color: var(--cc); }
+.ult-others .uo i { display: inline-block; width: 34px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
+.ult-others .uo u { display: block; height: 100%; background: #FFE7A3; }
+.ult-others .uo.max { color: #FFD34A; }
+.ult-others .uo.max u { background: #FFD34A; box-shadow: 0 0 6px #FFD34A; }
 .ult-cap { margin: 8px 0 6px; font-size: 12px; font-weight: 900; color: #FFE45C; }
 .ult-list { display: grid; gap: 6px; }
 .ult.pulling .ult-list, .ult.pulling .ult-cap { display: none; }

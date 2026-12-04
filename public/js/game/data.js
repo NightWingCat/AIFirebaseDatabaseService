@@ -233,6 +233,16 @@ export function charMods(mods, charId) {
 // (이미 있으면 바꿀지 묻는다). 필살기 게이지는 모두가 함께 쓰는 하나 — 가득 차면 어떤 골드카드를 쓸지 고른다.
 // 고른 필살기는 그 발사에 자동으로 발동 (1회용). 효과 구현: engine.js _applyUlt
 export const ULT_MAX = 100, ULT_SHOT = 34, ULT_KILL = 4;
+// 난이도 보정: 골드카드 1장마다 행성 핵 체력 +6% (최대 4장 = +24%).
+//  측정해 보니 필살기 한 발 ≈ 일반 발사 2~3발어치 핵 피해 — 캐릭터마다 게이지가 따로 차면 4장일 때 스테이지당 1.5발쯤 쓰게 되어
+//  그만큼을 일부만 되돌린다 (골드카드를 쓰는 맛은 남기고, 너무 쉬워지지 않게)
+export const GOLD_CORE_K = 0.06;
+// 필살기 게이지는 캐릭터(총알)마다 따로 — { lobi, coco, papa, mama }. 예전 저장(숫자 하나)은 모두에게 같은 값으로
+export function normUlt(u) {
+  const o = {};
+  for (const c of ['lobi', 'coco', 'papa', 'mama']) { const v = typeof u === 'number' ? u : u && typeof u === 'object' ? u[c] : 0; o[c] = Math.max(0, Math.min(ULT_MAX, Math.round(+v || 0))); }
+  return o;
+}
 export const GOLDS = [
   // 로비 — ⚡ 번개 · 속도 · 관통
   { id: 'lobi_rail',     char: 'lobi', icon: '⚡', name: '천둥 레일건',   desc: '핵을 향해 일직선 초고속 관통 — 꽂히는 순간, 지나온 길 전체가 번개 폭발로 줄줄이 터진다' },

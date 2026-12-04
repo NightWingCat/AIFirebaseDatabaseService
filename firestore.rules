@@ -82,7 +82,10 @@ service cloud.firestore {
           && intIn(d().kills, 0, 1000000) && intIn(d().gold, 0, 10000000)
           && d().cards is list && d().cards.size() <= 1000
           && (!('golds' in d()) || (d().golds is list && d().golds.size() <= 20))
-          && (!('ult' in d()) || intIn(d().ult, 0, 100))
+          && (!('ult' in d()) || intIn(d().ult, 0, 100)
+              || (d().ult is map && d().ult.keys().hasOnly(['lobi', 'coco', 'papa', 'mama'])
+                  && intIn(d().ult.get('lobi', 0), 0, 100) && intIn(d().ult.get('coco', 0), 0, 100)
+                  && intIn(d().ult.get('papa', 0), 0, 100) && intIn(d().ult.get('mama', 0), 0, 100)))
           && intIn(d().syncedKills, 0, 1000000) && intIn(d().prevBestStage, 0, 9999)
           && d().startedAt is int && d().savedAt == request.time;
       }
