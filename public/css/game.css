@@ -1,5 +1,5 @@
 /* 코코비 수호대: 스페이스 새총 — 게임 화면 스타일 (Kigle 토큰 기반) */
-:root {
+:root { color-scheme: dark;
   --brown: #9C5843; --brown-700: #6E3B2C; --ink: #2E211C; --ink-muted: #5C4A42; --ink-subtle: #8C7B73;
   --cream: #FFFBF5; --cream-2: #FFF4E6; --line: #F0E6DC; --line-strong: #E2D3C5;
   --red: #FF4A4A; --yellow: #FFC34A; --green: #30A12F; --blue: #4AACFF;
@@ -112,9 +112,9 @@ h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 900; }
 /* 카드: 위 가운데 큰 아이콘 배지 + 캐릭터 그림 */
 .card { --cc: #FFC34A; position: relative; text-align: center; flex-direction: column; align-items: center; padding: 46px 14px 16px; border-radius: 20px; min-height: 250px; gap: 6px; overflow: visible;
   background: linear-gradient(180deg, color-mix(in srgb, var(--cc) 22%, var(--card)) 0%, var(--card) 62%); }
-.card .ic { position: absolute; top: -30px; left: 50%; translate: -50% 0; width: 68px; height: 68px; border-radius: 22px; display: grid; place-items: center; color: #fff; background: var(--blue);
-  border: 4px solid #fff; box-shadow: inset 0 -5px 0 rgba(0, 0, 0, .18), 0 4px 0 rgba(0, 0, 0, .15), 0 8px 18px rgba(0, 0, 0, .2); transition: transform .15s; }
-.card .ic svg { width: 38px; height: 38px; }
+.card .ic { position: absolute; top: 5px; left: 50%; translate: -50% 0; width: 38px; height: 38px; border-radius: 12px; z-index: 3; display: grid; place-items: center; color: #fff; background: var(--blue);
+  border: 2.5px solid #fff; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .18), 0 2px 0 rgba(0, 0, 0, .15), 0 4px 10px rgba(0, 0, 0, .2); transition: transform .15s; }
+.card .ic svg { width: 22px; height: 22px; }
 .card .ic.scale { background: var(--green); } .card .ic.power { background: var(--red); }
 .card.rare .ic { background: linear-gradient(135deg, #A45CFF, #6E2FC8); }
 .card:hover .ic { transform: rotate(-8deg) scale(1.1); }
@@ -255,13 +255,13 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 
 @media (max-width: 640px) {
   .cards { grid-template-columns: 1fr; }
-  .card { min-height: 0; padding-top: 42px; } .card .art canvas { width: auto; height: 118px; margin: 0 auto; } .cards { gap: 40px; } .cstar { width: 96px; } .cstar .s { font-size: 46px; } .cstar:nth-child(2) .s { font-size: 56px; }
+  .card { min-height: 0; padding-top: 42px; } .card .art canvas { width: auto; height: 118px; margin: 0 auto; } .cards { gap: 14px; } .cstar { width: 96px; } .cstar .s { font-size: 46px; } .cstar:nth-child(2) .s { font-size: 56px; }
   .picker button { min-width: 52px; }
   .picker button canvas { width: 38px; height: 34px; }
   .skill-btn { width: 76px; height: 76px; font-size: 15px; }
   h1 { font-size: 26px; }
 }
-@media (prefers-color-scheme: dark) {
+@media all { /* 항상 어두운 테마 (브라우저 다크모드와 상관없이) */
   :root { --panel: rgba(36, 27, 24, .97); --ink: #F5ECE6; --ink-muted: #CDBDB4; --ink-subtle: #9C8B83; --line: #3A2D29; --line-strong: #4A3934; --cream-2: #2E2320; }
   .panel { border-color: #3A2D29; }
   button, .btn { background: #2E2320; color: var(--ink); }
@@ -346,7 +346,7 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 #ov-cards { align-content: safe center; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 #ov-cards > .panel { padding: 18px 24px 18px; }
 #ov-cards .clear-stars { margin: 6px 0 2px; }
-#ov-cards .cards { margin-top: 30px; }
+#ov-cards .cards { margin-top: 14px; }
 #ov-cards .card { min-height: 0; }
 #ov-cards .card-confirm { margin-top: 12px; }
 .party-frame { width: min(860px, 100%); justify-self: center; padding: 12px 14px 14px; border-radius: 20px; color: #fff;
@@ -393,7 +393,7 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
   #ov-cards .cstar { width: 110px; gap: 3px; }
   #ov-cards .cstar .s { font-size: 54px; } #ov-cards .cstar:nth-child(2) .s { font-size: 62px; }
   #ov-cards .sub { margin-bottom: 2px; } #ov-cards .hint { margin: 2px 0; }
-  #ov-cards .cards { margin-top: 28px; }
+  #ov-cards .cards { margin-top: 12px; }
   #ov-cards .card { padding: 40px 12px 12px; gap: 4px; }
   #ov-cards .card .art canvas { width: auto; height: 104px; margin: 0 auto; }
   #ov-cards .card b { font-size: 16px; } #ov-cards .card p { font-size: 13px; }
@@ -411,7 +411,7 @@ code { background: var(--cream-2); padding: 1px 6px; border-radius: 6px; font-si
 .rk-me .val { font-family: Nunito, "Noto Sans KR", sans-serif; font-weight: 900; }
 .rk-me.top { box-shadow: inset 0 0 0 2px #FFC34A, 0 0 0 3px rgba(255, 195, 74, .3); }
 .rk-cap { font-size: 11px; font-weight: 900; letter-spacing: 2px; color: var(--ink-subtle); padding: 2px 12px 6px; }
-@media (prefers-color-scheme: dark) { .rk-me { background: #4A3520; } .rk-me .no { color: #FFD34A; } .rk-me .nm, .rk-me .val { color: #FFE9B0; } }
+@media all { /* 항상 어두운 테마 (브라우저 다크모드와 상관없이) */ .rk-me { background: #4A3520; } .rk-me .no { color: #FFD34A; } .rk-me .nm, .rk-me .val { color: #FFE9B0; } }
 
 /* 뽑기 바: 오늘의 픽업 배너 + 일반 뽑기 */
 .gacha-bar { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -488,7 +488,7 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
 .nk-msg { min-height: 20px; margin: 8px 2px 14px; font-size: 13px; font-weight: 700; color: var(--ink-subtle); }
 .nk-msg.ok { color: var(--green); } .nk-msg.err { color: var(--red); }
 .nk-actions { display: flex; justify-content: flex-end; gap: 8px; }
-@media (prefers-color-scheme: dark) {
+@media all { /* 항상 어두운 테마 (브라우저 다크모드와 상관없이) */
   .nick-panel { border-color: #3A2D29; }
   .nk-row input { background: #2E2320; }
   .nk-msg.ok { color: #6BD66A; }
@@ -499,7 +499,7 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
   background: linear-gradient(160deg, #3A2410 0%, #6B4310 30%, #B8860B 52%, #5A3608 74%, #2A170A 100%);
   box-shadow: 0 0 0 2px #7A4E08, 0 0 24px rgba(255, 196, 40, .55), inset 0 0 18px rgba(255, 230, 140, .35); overflow: hidden; }
 .card.gold::before { content: ''; position: absolute; inset: 5px; border-radius: 15px; border: 1.5px solid rgba(255, 236, 160, .55); pointer-events: none; }
-.card.gold .ic.gold { background: radial-gradient(circle at 35% 30%, #FFF3B0, #FFC400 55%, #B87800); color: #3A2400; font-size: 34px; box-shadow: 0 0 0 4px #fff, 0 0 22px rgba(255, 210, 60, .9); z-index: 3; }
+.card.gold .ic.gold { background: radial-gradient(circle at 35% 30%, #FFF3B0, #FFC400 55%, #B87800); color: #3A2400; font-size: 20px; box-shadow: 0 0 0 2px #fff, 0 0 12px rgba(255, 210, 60, .9); z-index: 3; }
 .card.gold .art { box-shadow: 0 0 0 2px #FFD34A, 0 0 14px rgba(255, 200, 60, .5); }
 .card.gold .grp.gold { background: linear-gradient(90deg, #FFB000, #FFE45C, #FFB000); color: #3A2400; }
 .card.gold b { color: #FFE9A0; text-shadow: 0 2px 0 #5A3608, 0 0 12px rgba(255, 210, 80, .6); }
@@ -587,7 +587,7 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
 .ult-card em { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: #FFD34A; color: #3A2400; }
 .ult-card.on { border-color: #FFF0A0; background: linear-gradient(90deg, #8A5A08, #4A2E08); box-shadow: 0 0 0 2px #FFD34A, 0 0 16px rgba(255, 210, 60, .8); }
 .ult-card:disabled { filter: grayscale(1); opacity: .45; }
-@media (prefers-color-scheme: dark) { .ult-card { background: linear-gradient(90deg, #4A2E08, #2E1C08); color: #FFF3D0; } }
+@media all { /* 항상 어두운 테마 (브라우저 다크모드와 상관없이) */ .ult-card { background: linear-gradient(90deg, #4A2E08, #2E1C08); color: #FFF3D0; } }
 
 /* 필살기 발동 컷인 — 화면 가운데(날아가는 총알)는 비워 두고 위 · 아래 시네마 띠 + 가장자리 금빛 */
 .ult-cut { position: absolute; inset: 0; z-index: 12; pointer-events: none; overflow: hidden; }

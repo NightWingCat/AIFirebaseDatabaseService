@@ -1,5 +1,5 @@
 /* kg-jsy-firebasedb — 임시(더미) 사이트 공통 스타일 (Kigle 디자인 토큰 기반) */
-:root {
+:root { color-scheme: dark;
   --brown: #9C5843; --brown-700: #6E3B2C;
   --red: #FF4A4A; --green: #30A12F; --blue: #4AACFF; --yellow: #FFC34A;
   --ink: #2E211C; --ink-muted: #5C4A42; --ink-subtle: #8C7B73;
@@ -7,7 +7,7 @@
   --hairline: #F0E6DC; --hairline-strong: #E2D3C5;
   --bg: var(--surface-1); --card: var(--canvas); --accent: var(--brown); --accent-ink: #fff;
 }
-@media (prefers-color-scheme: dark) {
+@media all { /* 항상 어두운 테마 (브라우저 다크모드와 상관없이) */
   :root {
     --ink: #F5ECE6; --ink-muted: #CDBDB4; --ink-subtle: #9C8B83;
     --bg: #1A1311; --card: #241B18; --surface-2: #2E2320;

@@ -1,6 +1,6 @@
 /* 관리자 페이지 추가 스타일 */
 :root { --s1: #D9622B; --s2: #2F7FC0; --grid: #F0E6DC; --boss: #2E211C; }
-@media (prefers-color-scheme: dark) { :root { --s1: #E8783A; --s2: #4A9FDB; --grid: #3A2D29; --boss: #F5ECE6; } }
+@media all { /* 항상 어두운 테마 (브라우저 다크모드와 상관없이) */ :root { --s1: #E8783A; --s2: #4A9FDB; --grid: #3A2D29; --boss: #F5ECE6; } }
 main { max-width: 1200px; }
 .tabs-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
 .tabs-nav button { min-height: 38px; border-radius: 999px; padding: 0 16px; }
