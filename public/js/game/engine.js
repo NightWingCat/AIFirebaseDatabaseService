@@ -24,6 +24,31 @@ const MIN_PULL = 34;          // 이보다 덜 당기고 놓으면 취소 (살�
 const IL_HOLD = 1100;        // 여러 행성 중 하나가 터진 뒤 그 자리에 머무는 시간 (게임 ms — 앞부분은 슬로모션)
 const IL_FOCUS = 2100;       // 이어서 남은 행성을 비추는 시간
 const QUEUE_SHOW = 5;
+// 필살기 카메라 — 성격마다 보여 줄 범위가 다르다 (총알 하나만 확대해 따라가면 필살기가 어떻게 터지는지 안 보인다)
+//  pad: 총알 둘레 여백 · planet: 노리는 행성을 함께 담는 크기 · zmax: 이보다 더 당겨 확대하지 않음 · look: 앞을 내다보는 정도
+//  + 효과가 일어나는 자리(_camFocus: 폭죽 · 사슬 표적 · 행성 전체 폭발 · 회오리 …)를 그 시간 동안 함께 담는다
+const ULT_CAM = {
+  lobi_rail:     { pad: 280, planet: 1.3,  zmax: 0.85, look: 1 },   // 길 전체가 터지므로 꽂힐 때 지나온 길을 담는다
+  lobi_blink:    { pad: 220, planet: 1.3,  zmax: 0.8,  look: 0.5 }, // 베어 나갈 외계인들 → 핵 앞
+  lobi_storm:    { pad: 480, planet: 1.3,  zmax: 0.75, look: 1 },   // 둘레 420 감전 오라가 보이게
+  lobi_thunder:  { pad: 300, planet: 1.35, zmax: 0.85, look: 1 },   // 꽂히면 행성 + 위 하늘(낙뢰)
+  lobi_clone:    { pad: 240, planet: 1.3,  zmax: 0.8,  look: 1 },   // 다섯 명 모두
+  coco_heart:    { pad: 220, planet: 1.35, zmax: 0.8,  look: 0.7 }, // 조각 전부 + 행성
+  coco_fractal:  { pad: 200, planet: 1.4,  zmax: 0.75, look: 0.7 },
+  coco_firework: { pad: 240, planet: 1.45, zmax: 0.72, look: 0.7 }, // 행성에 닿아 사방으로 팡!팡! — 넓게
+  coco_rain:     { pad: 200, planet: 1.4,  zmax: 0.75, look: 0.7 },
+  coco_giant:    { pad: 380, planet: 1.35, zmax: 0.8,  look: 1 },
+  papa_mega:     { pad: 340, planet: 1.35, zmax: 0.8,  look: 1 },   // 쿵! 하면 행성 전체 + 날아가는 외계인
+  papa_quake:    { pad: 320, planet: 1.35, zmax: 0.8,  look: 1 },   // 표면을 한 바퀴 도는 폭발
+  papa_nuke:     { pad: 300, planet: 1.35, zmax: 0.85, look: 1 },
+  papa_bounce:   { pad: 420, planet: 1.35, zmax: 0.8,  look: 0.6 }, // 튀어 오르는 높이까지
+  papa_tank:     { pad: 400, planet: 1.3,  zmax: 0.8,  look: 1.2 },
+  mama_hunt:     { pad: 260, planet: 1.3,  zmax: 0.8,  look: 0.5 }, // 쫓는 외계인까지
+  mama_orbital:  { pad: 240, planet: 1.35, zmax: 0.8,  look: 0.8 }, // 엄마 + 날아가는 로켓 + 핵
+  mama_hole:     { pad: 300, planet: 1.35, zmax: 0.8,  look: 1 },   // 행성 외계인이 빨려 오는 모습
+  mama_shield:   { pad: 380, planet: 1.3,  zmax: 0.8,  look: 1 },
+  mama_mega:     { pad: 400, planet: 1.3,  zmax: 0.75, look: 1.2 },
+};
 const AUTO_MIN_AGE = 260;
 const AUTO_COOLDOWN = 700;
 // 핵 피해 — 행성에 닿은 총알 한 발이 기본 능력치로 HIT_UNIT(125) 정도: 첫 충돌 100 + 박힌 뒤 폭발 25
@@ -94,6 +119,7 @@ export class Game {
     this.golds = loadout.golds || [];
     this.armed = null;
     this._busyUntil = 0;
+    this._ultShot = null; this._camFx = [];
     this.state = 'aiming';
     this.bubble = null;
     this._cleared = false;
@@ -675,9 +701,10 @@ export class Game {
       const g = GOLD[this.armed];
       this.armed = null;
       this.ult[this.charId] = 0; // 이 캐릭터의 게이지만 비운다 — 줄에 같은 캐릭터가 또 있으면 그 총알도 다시 채워야 쓸 수 있다
+      this._ultShot = { id: g.id, t0: this.time }; this._camFx = []; // 필살기 카메라 (_ultCam)
       this._applyUlt(p, g);
       this.hooks.onUlt?.(g);
-    } else this._gainUlt(ULT_SHOT, this.charId);
+    } else { this._gainUlt(ULT_SHOT, this.charId); this._ultShot = null; this._camFx = []; }
     this._shotChar = this.charId;
     this.shotsLeft--;
     this.actors?.shift();
@@ -780,7 +807,7 @@ export class Game {
         p.dashUntil = t + 6000;
         break;
       }
-      case 'lobi_blink': Object.assign(p, { blinkAt: t + 220, skillLeft: 0, ghostWalls: true }); break;
+      case 'lobi_blink': this._camFocus(this._union(...this.enemies.filter((e) => !e.dead).map((e) => this._circBox(e.position.x, e.position.y, 200)), this._circBox(p.x, p.y, 300)), 500); Object.assign(p, { blinkAt: t + 220, skillLeft: 0, ghostWalls: true }); break;
       case 'lobi_storm': Object.assign(p, { storm: true, stormAt: t + 250, dashK: 1.6, coreK: 1.3 }); p.skillLeft = Math.max(p.skillLeft, 3); break;
       case 'lobi_thunder': p.thunderRod = true; break; // 행성에 꽂히는 순간 피뢰침 (_planetHit)
       case 'lobi_clone': {
@@ -894,6 +921,7 @@ export class Game {
         p.home = { tx: e.position.x, ty: e.position.y, speed: 38, turn: 0.3, acc: 2.5 };
         p.boostUntil = Math.max(p.boostUntil, t + 1500);
         this._text(e.position.x, e.position.y - 70, '👀 찾았다!', '#FF8FB1', 24);
+        this._camFocus(this._union(this._circBox(e.position.x, e.position.y, 240), this._circBox(p.x, p.y, 240)), 700); // 쫓는 외계인까지
         sfx('boost', { vol: 0.6, rate: 1.2, pan: this._pan(p.x) });
       }
     }
@@ -932,6 +960,8 @@ export class Game {
       targets.push(e); from = { x: e.position.x, y: e.position.y };
     }
     p.frozenUntil = t + 1e9;
+    { const pl = this._aimPl(p) || this.alivePlanets[0]; // 베어 나갈 외계인들 + 마지막에 나타날 핵 앞까지 한 화면에
+      this._camFocus(this._union(this._circBox(p.x, p.y, 200), ...targets.map((e) => this._circBox(e.position.x, e.position.y, 220)), ...(pl ? [this._planetBox(1.3, pl)] : [])), targets.length * STEP + 900); }
     const zap = (x, y) => {
       this.particles.push({ type: 'glow', x: p.x, y: p.y, size: p.r * 3, color: 'rgba(255,240,140,.9)', life: 14, max: 14 });
       this._bolt(p.x, p.y, x, y, '#FFE45C', 12);
@@ -974,6 +1004,7 @@ export class Game {
       if (i % 3 === 0) sfx('crit', { vol: 0.45, rate: 0.9 + i * 0.03 });
     }));
     this._busyUntil = Math.max(this._busyUntil, this.time + 40 + pts.length * 45 + 400);
+    if (pts.length) this._camFocus(this._union(...pts.map((q) => this._circBox(q.x, q.y, 160))), 40 + pts.length * 45 + 700); // 지나온 길 전체
   }
   // 외계인을 폭풍에 휩쓸려 날아가게 (행성 폭발 때와 같은 연출)
   _flingEnemy(e, cx, cy, s0 = rand(15, 22)) {
@@ -1008,6 +1039,8 @@ export class Game {
     const sp = len(p.vx, p.vy) || 1, s2 = Math.min(sp, 15); p.vx = (p.vx / sp) * s2; p.vy = (p.vy / sp) * s2;
     this._text(p.x, p.y - 90, '🔱 뇌신 강림!', '#FFE45C', 34, 80);
     this._flash = Math.max(this._flash, 0.4);
+    { const ux = (p.x - pl.x) / (len(p.x - pl.x, p.y - pl.y) || 1), uy = (p.y - pl.y) / (len(p.x - pl.x, p.y - pl.y) || 1); // 행성 + 로비 위 하늘(번개가 내리치는 길)
+      this._camFocus(this._union(this._planetBox(1.3, pl), this._circBox(p.x + ux * 350, p.y + uy * 350 - 300, 300)), 3000); }
   }
   _rodTick(p) {
     const t = this.time;
@@ -1027,6 +1060,7 @@ export class Game {
     this._blast(p.x, p.y, q.R * 0.45, 160 * atk, p, '#FFE45C', true, CORE_HIT * 0.9 * cp);
     for (let i = 0; i < 3; i++) this.particles.push({ type: 'ring', x: p.x, y: p.y, r: q.R * 0.2, maxR: q.R * (1.3 + i * 0.35), rk: 0.1, lw: 16, life: 34, max: 34, color: i % 2 ? '#FFFFFF' : '#9BE3FF' });
     this._text(p.x, p.y - 120, '⚡ 초거대 낙뢰!!', '#FFE45C', 44, 100);
+    this._camFx = []; this._camFocus(this._union(this._planetBox(1.75, q), [p.x - 300, p.y - 900, p.x + 300, p.y]), 1300); // 하늘에서 내리꽂는 낙뢰와 행성 전체 충격파
     sfx('boss_hit', { vol: 1 }); sfx('crit', { vol: 1, rate: 0.5 });
   }
   // 🌋 대지 가르기: 쿵! 한 자리에서 행성 표면을 따라 양쪽으로 폭발이 달려 나가 반대편에서 대폭발
@@ -1035,6 +1069,7 @@ export class Game {
     if (!pl) return;
     const a0 = Math.atan2(p.y - pl.y, p.x - pl.x), N = 8, atk = this._power(p), core = CORE_PAPA * 0.15 * this._corePower(p);
     this._text(p.x, p.y - 130, '🌋 대지 가르기!', '#FF9A3D', 36, 90);
+    this._camFocus(this._planetBox(1.5, pl), N * 110 + 800); // 표면을 따라 반대편까지
     for (let k = 1; k <= N; k++) {
       this._later(k * 110, () => {
         if (pl.gone) return;
@@ -1056,6 +1091,7 @@ export class Game {
     this._text(p.x, p.y - 170, '🍑 엉덩방아!!', '#FFD34A', 48, 100);
     this._shake = 40; this._hitstop = Math.max(this._hitstop, 8);
     if (!pl || pl.gone) return;
+    this._camFocus(this._planetBox(2.1, pl), 1600); // 행성이 흔들리고 외계인이 사방으로 날아가는 모습
     for (let i = 0; i < 3; i++) this.particles.push({ type: 'ring', x: pl.x, y: pl.y, r: pl.R * 0.9, maxR: pl.R * (1.5 + i * 0.3), rk: 0.1, lw: 14, life: 30 + i * 6, max: 30 + i * 6, color: i % 2 ? '#FFFFFF' : '#FF9A3D' });
     for (const e of this.enemies) {
       if (e.dead || (e.pl || this.planet) !== pl) continue;
@@ -1068,6 +1104,7 @@ export class Game {
     this._flash = 1; this._shake = 34; this._hitstop = Math.max(this._hitstop, 10);
     this._slowUntil = Math.max(this._slowUntil, this.time + 500);
     this._text(pl.x, pl.y - pl.R - 60, '☢️ 핵 탄두 폭발!!', '#FFD34A', 48, 110);
+    this._camFocus(this._planetBox(1.9, pl), 1700); // 행성 전체 대폭발 + 충격파 고리
     this._blast(pl.x, pl.y, pl.R * 0.95, 220 * this._power(p), p, '#FF5A2E', true, CORE_HIT * 1.2 * this._corePower(p));
     for (let i = 0; i < 3; i++) this.particles.push({ type: 'ring', x: pl.x, y: pl.y, r: pl.R * 0.2, maxR: pl.R * (1.4 + i * 0.4), rk: 0.08 + i * 0.02, lw: 18, life: 40, max: 40, color: i % 2 ? '#FFFFFF' : '#FFB000' });
     sfx('boss_hit', { vol: 1 });
@@ -1084,6 +1121,7 @@ export class Game {
     const up = 11 + 1.5 * (3 - p.bounceLeft);
     p.vx = nx * up - ny * tdir * 3.5; p.vy = ny * up + nx * tdir * 3.5;
     p.bouncePl = pl; // 튀어 오른 동안엔 그 행성으로만 당겨져 다시 떨어진다 (어느 면에 맞아도)
+    this._camFocus(this._union(this._planetBox(1.3, pl), this._circBox(p.x + nx * (120 + up * 14), p.y + ny * (120 + up * 14), p.r + 260)), 1300); // 튀어 오를 높이까지
     this._text(p.x, p.y - 60 - p.r, p.bounceLeft ? '통!' : '마지막 쿵!!', '#FFD34A', p.bounceLeft ? 28 : 34);
     sfx('slime_pop', { vol: 0.7, rate: 0.7 });
   }
@@ -1092,6 +1130,7 @@ export class Game {
     const x = p.x, y = p.y, atk = this._power(p), core = CORE_HIT * 0.065 * this._corePower(p);
     p.holdUntil = this.time + 2300;
     this._text(x, y - 120, '🌀 엄마의 대청소!', '#C58BFF', 34, 90);
+    this._camFocus(this._planetBox(1.6, pl), 2500); // 행성 곳곳의 외계인이 회오리로 빨려 오는 모습
     // 행성의 외계인을 회오리 속으로 쏙쏙 (휩쓸려 날아가는 연출을 거꾸로 — 회오리 쪽으로 감속하며 도착)
     let n = 0;
     for (const e of this.enemies) {
@@ -1326,14 +1365,17 @@ export class Game {
     if (p.heartPop) { // 🌈 코코 소나기: 하트 폭발
       this._blast(p.x, p.y, 95, 60 * this._power(p), p, '#FF8FB1', false, CORE_HIT * 0.12 * this._corePower(p));
       this._text(p.x, p.y - 40, '💗', '#FF8FB1', 26, 30);
+      this._camFocus(this._circBox(p.x, p.y, 190), 600);
     }
     if (p.heartQuake) { // 🎀 왕코코: 거대 하트 충격파
       p.heartQuake = false;
       this._blast(p.x, p.y, p.r * 4.5, 120 * this._power(p), p, '#FF8FB1', true, CORE_HIT * 0.5 * this._corePower(p));
       this._text(p.x, p.y - p.r * 2, '💗 하트 쇼크!!', '#FF8FB1', 40, 90);
       this._flash = Math.max(this._flash, 0.5); this._shake = Math.max(this._shake, 26);
+      this._camFocus(this._circBox(p.x, p.y, p.r * 4.5 + 160), 1000);
     }
-    if (p.fire) { // 🎆 별빛 대폭죽: 닿으면 펑 → 별 조각 5개가 튀어 나가 한 번 더 펑
+    if (p.fire) {
+      this._camFocus(this._circBox(p.x, p.y, p.fire2 ? 170 : 360), p.fire2 ? 600 : 1200); // 팡! 하고 별 조각이 튀어 나갈 자리 // 🎆 별빛 대폭죽: 닿으면 펑 → 별 조각 5개가 튀어 나가 한 번 더 펑
       this._blast(p.x, p.y, p.fire2 ? 85 : 130, (p.fire2 ? 50 : 85) * this._power(p), p, '#FF8FE0', false, CORE_HIT * (p.fire2 ? 0.08 : 0.25) * this._corePower(p));
       if (!p.fire2) {
         const pl = this._aimPl(p) || this.alivePlanets[0], x0 = p.x, y0 = p.y, st = p.stats, par = p;
@@ -1636,7 +1678,7 @@ export class Game {
       }
     }
   }
-  _enter(s) { this.state = s; this.stateTime = 0; this._emitHud(); }
+  _enter(s) { this.state = s; this.stateTime = 0; if (s === 'aiming') { this._ultShot = null; this._camFx = []; } this._emitHud(); }
   _finish(cleared) {
     this._cleared = cleared;
     this.state = 'done';
@@ -2027,7 +2069,9 @@ export class Game {
     const il = this._interlude, ilt = il ? this.time - il.t0 : 0;
     if (il && (st === 'flying' || st === 'settling') && ilt < IL_HOLD) {
       // ① 부서진 행성에 머물며 여운 (파편 · 날아가는 적이 보이게 조금 넓게)
-      tgt = this._frame(this._planetBox(2.3, il.pl), 40); k = 0.05;
+      const ub = this._ultShot && this._ultBox(st); // 필살기 중이면 터진 행성 + 아직 터지고 있는 필살기 효과를 함께
+      tgt = this._frame(ub ? this._union(this._planetBox(2.3, il.pl), ub) : this._planetBox(2.3, il.pl), 40); k = 0.05;
+      if (ub) tgt.z = Math.min(tgt.z, (ULT_CAM[this._ultShot.id] || {}).zmax || 0.85);
     } else if (il && st === 'settling' && il.focusAt) {
       // ② 남은 행성을 비춘다
       tgt = this._frame(this._planetBox(1.6), 60); k = 0.06;
@@ -2038,6 +2082,8 @@ export class Game {
       if (this._preview) { tgt = this._frame(this._union(this._slingBox(), this._preview.box, this._planetBox(), this._wallBox()), 50); k = 0.09; }
       else if (this.time < this.introUntil) { tgt = this._frame(this._union(this._slingBox(), this._planetBox(1.4), this._wallBox()), 40); k = 0.05; }
       else tgt = this._frame(this._slingBox(), 20);
+    } else if ((st === 'flying' || st === 'settling' || st === 'clearing') && this._ultShot && (tgt = this._ultCam(st))) {
+      k = this._camFx.some((f) => this.time - f.t0 < 350) ? 0.17 : 0.085; // 필살기: 효과가 다 보이게 넓게 — 막 터진 순간엔 빠르게 따라 넓힌다
     } else if (st === 'flying') {
       const p = this._lead();
       if (p) {
@@ -2058,6 +2104,38 @@ export class Game {
     c.x += (tgt.x - c.x) * k; c.y += (tgt.y - c.y) * k;
     c.z *= Math.pow(tgt.z / c.z, k);
   }
+  // 필살기 카메라 대상: 이번 발사의 총알 전부(분신 · 분열 조각 · 로켓) + 노리는 행성 + 효과가 일어나는 자리
+  _ultCam(st) {
+    const box = this._ultBox(st);
+    if (!box) return null;
+    const f = this._frame(box, 40);
+    f.z = Math.min(f.z, (ULT_CAM[this._ultShot.id] || {}).zmax || 0.85);
+    return f;
+  }
+  _ultBox(st) {
+    const C = ULT_CAM[this._ultShot.id] || { pad: 300, planet: 1.3, zmax: 0.85, look: 1 }, t = this.time;
+    let box = null;
+    const add = (b) => { box = box ? this._union(box, b) : b; };
+    const lead = this._lead();
+    const alive = this.projectiles.filter((p) => !p.dead && (!lead || len(p.x - lead.x, p.y - lead.y) < 1900)); // 우주 밖으로 흩어진 조각은 빼고
+    for (const p of alive) { const r = C.pad + p.r; add([p.x - r, p.y - r, p.x + r, p.y + r]); }
+    if (lead && st === 'flying' && !(lead.frozenUntil > t)) { // 선두 총알이 갈 쪽을 미리
+      const sp = len(lead.vx, lead.vy), L = 16 * C.look, hw = 260 + sp * 7 * C.look, hh = 170 + sp * 4 * C.look;
+      add([lead.x + lead.vx * L - hw, lead.y + lead.vy * L - hh, lead.x + lead.vx * L + hw, lead.y + lead.vy * L + hh]);
+    }
+    const pl = (lead && this._aimPl(lead)) || null;
+    // 노리는 행성: 가까워졌거나 · 조각이 넓게 퍼졌거나 · 내려앉는 중이면 (막 쏜 분신 다섯이 뭉쳐 날 땐 멀리 있는 행성까지 담지 않는다)
+    const spread = box && Math.max(box[2] - box[0], box[3] - box[1]) > 1500;
+    if (pl && !pl.gone && (spread || st !== 'flying' || len(lead.x - pl.x, lead.y - pl.y) < pl.R + 1500)) add(this._planetBox(C.planet, pl));
+    else if (!lead && st === 'settling') add(this._planetBox(1.4));
+    if (st === 'clearing') add(this._planetBox(2.4)); // 행성이 터진 뒤에도 아직 터지고 있는 필살기(레일건 길 · 폭죽 …)까지
+    this._camFx = this._camFx.filter((f) => f.until > t);
+    for (const f of this._camFx) add(f.box);
+    return box;
+  }
+  // 필살기 효과가 일어나는 자리를 ms 동안 카메라에 담는다 (필살기 발사 중에만)
+  _camFocus(box, ms) { if (this._ultShot && box) this._camFx.push({ box, t0: this.time, until: this.time + ms }); }
+  _circBox(x, y, r) { return [x - r, y - r, x + r, y + r]; }
   _scale() { return (this.view.ch / VIEW_H) * this.cam.z; }
   _pan(x) { return clamp(((x - this.cam.x) * this._scale()) / (this.view.cw / 2), -0.7, 0.7); }
 
