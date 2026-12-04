@@ -721,8 +721,9 @@ function setPlayUi(on) {
 // 게이지(모두 공유)가 차면 조준 전에 어떤 골드카드를 쓸지 고른다 → 그 발사에 자동 발동
 function paintUlt(h) {
   const box = $('ult');
-  const golds = run?.golds || [];
-  if (!run || !golds.length || $('hud').hidden) { box.hidden = true; return; }
+  // 지금 새총에 올라탄 캐릭터의 골드카드만 (그 캐릭터를 골랐을 때만 패널이 보인다)
+  const golds = (run?.golds || []).filter((id) => GOLD[id].char === h.charId);
+  if (!run || !golds.length || $('hud').hidden) { box.hidden = true; ultKey = ''; return; }
   box.hidden = false;
   const pk = $('picker');
   box.style.top = `${pk.offsetTop + pk.offsetHeight + 10}px`;
@@ -733,11 +734,11 @@ function paintUlt(h) {
   box.classList.toggle('full', full);
   box.classList.toggle('armed', !!h.armed);
   const left = new Set(h.queue);
-  box.innerHTML = `<div class="ult-bar"><span class="ult-lb">⚡ 필살기</span><div class="ult-track"><i style="width:${Math.min(100, h.ult)}%"></i></div><b>${full ? 'MAX' : `${Math.floor(h.ult)}%`}</b></div>
+  box.innerHTML = `<div class="ult-bar"><span class="ult-lb">⚡ ${CHAR[h.charId].name} 필살기</span><div class="ult-track"><i style="width:${Math.min(100, h.ult)}%"></i></div><b>${full ? 'MAX' : `${Math.floor(h.ult)}%`}</b></div>
     ${!full ? `<div class="ult-hint">발사 +${34} · 처치 +4 — 가득 차면 골드카드를 골라 써요</div>` : ''}
     ${ready ? `<div class="ult-cap">${h.armed ? '이번 발사에 자동 발동! (다시 누르면 취소)' : '어떤 필살기를 쓸까? — 하나만 고를 수 있어요'}</div>
       <div class="ult-list">${golds.map((id) => { const g = GOLD[id], ok = left.has(g.char); return `<button type="button" class="ult-card${h.armed === id ? ' on' : ''}" data-id="${id}" ${ok ? '' : 'disabled'} style="--cc:${CHAR[g.char].color}" title="${g.desc}">
-        <span class="uc-ic">${g.icon}</span><span class="uc-tx"><b>${g.name}</b><small>${CHAR[g.char].name}${ok ? (h.charId === g.char ? '' : ' · 누르면 교체') : ' · 이미 쏨'}</small></span>${h.armed === id ? '<em>발동 대기</em>' : ''}</button>`; }).join('')}</div>` : ''}`;
+        <span class="uc-ic">${g.icon}</span><span class="uc-tx"><b>${g.name}</b><small>${g.desc}</small></span>${h.armed === id ? '<em>발동 대기</em>' : ''}</button>`; }).join('')}</div>` : ''}`;
   for (const b of box.querySelectorAll('.ult-card')) b.onclick = () => {
     if (game.armed === b.dataset.id) { game.disarmUlt(); sfx('land', { vol: 0.5 }); return; }
     if (game.armUlt(b.dataset.id)) { selectedChar = game.charId; markPicker(); }
