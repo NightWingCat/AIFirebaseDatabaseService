@@ -410,6 +410,11 @@ function showCards(bonus, gold, res) {
     }, 350 + i * 420);
   });
   const picks = drawCards();
+  const goldRound = picks.some((x) => x.card.gold);
+  $('ov-cards').classList.toggle('gold-round', goldRound);
+  $('ov-cards').querySelector('.panel .hint').textContent = goldRound
+    ? '✨ 골드카드 찬스! 필살기 골드카드를 하나 골라요 (캐릭터마다 1장 — 이미 있으면 바꿀지 물어봐요)'
+    : '강화 카드를 하나 골라 다음 스테이지로! (카드에 그려진 캐릭터만 강해져요)';
   const box = $('cards');
   box.innerHTML = '';
   box.classList.remove('show', 'has-pick');
@@ -424,7 +429,7 @@ function showCards(bonus, gold, res) {
       b.dataset.sfx = 'card';
       b.innerHTML = `<span class="ic gold">${c.icon}</span><span class="g-rib">ULTIMATE</span>
         <div class="art"><canvas width="220" height="150"></canvas><span class="who"></span></div>
-        <span class="grp gold">골드카드 · 필살기 1회용</span><b></b><p></p><span class="g-shine"></span>`;
+        <span class="grp gold">골드카드 · 필살기 1회용</span><b></b><p></p><span class="g-shine"></span><span class="g-rays"></span>`;
       b.querySelector('b').textContent = `${c.name} : ${ch.name}`;
       b.querySelector('p').textContent = c.desc;
       b.querySelector('.who').textContent = `${ch.name} 필살기`;
@@ -509,7 +514,10 @@ function showCards(bonus, gold, res) {
       cp?.then((r) => r && setTimeout(() => showRankUp(r), 700));
     }));
   };
-  setTimeout(() => { box.classList.add('show'); sfx('card', { vol: 0.5 }); }, 350 + 3 * 420 + 250);
+  setTimeout(() => {
+    box.classList.add('show'); sfx('card', { vol: 0.5 });
+    [...box.querySelectorAll('.card.gold')].forEach((el, i) => setTimeout(() => goldReveal(el), 120 + i * 230));
+  }, 350 + 3 * 420 + 250);
   renderParty(picks);
   show('ov-cards');
 }
@@ -685,15 +693,22 @@ function modsSummary() {
 // 분류(성장/크기/위력)마다 1장씩, 희귀 15%. 캐릭터 전용 카드는 세 장이 되도록 서로 다른 캐릭터에게
 // 3스테이지마다 가운데 후보가 골드카드(필살기) — 아직 없는 것 중에서 (같은 골드카드는 한 번만)
 const goldCard = (g) => ({ id: g.id, gold: true, group: 'gold', name: g.name, desc: g.desc, icon: g.icon, char: g.char });
+const isGoldRound = () => run.stage % 3 === 0 && GOLDS.some((g) => !(run.golds || []).includes(g.id));
 function drawCards() {
   const rng = mulberry32(hash32(run.seed, 'cards', run.stage));
   const used = new Set();
   const picks = drawNormal(rng, used);
-  const free = GOLDS.filter((g) => !(run.golds || []).includes(g.id));
-  if (run.stage % 3 === 0 && free.length) {
-    const g = mulberry32(hash32(run.seed, 'gold', run.stage)).pick(free);
-    picks[1] = { card: goldCard(g), char: g.char };
+  if (!isGoldRound()) return picks;
+  // 골드 라운드: 3장 모두 골드카드 — 될 수 있으면 서로 다른 캐릭터로 (남은 골드카드가 모자라면 일반 카드로 채움)
+  const grng = mulberry32(hash32(run.seed, 'gold', run.stage));
+  let free = GOLDS.filter((g) => !(run.golds || []).includes(g.id));
+  const golds = [];
+  while (golds.length < 3 && free.length) {
+    const other = free.filter((g) => !golds.some((x) => x.char === g.char));
+    const g = grng.pick(other.length ? other : free);
+    golds.push(g); free = free.filter((x) => x !== g);
   }
+  golds.forEach((g, i) => { picks[i] = { card: goldCard(g), char: g.char }; });
   return picks;
 }
 function drawNormal(rng, used) {
@@ -809,13 +824,37 @@ function ultCutIn(g) {
   const el = document.createElement('div');
   el.className = 'ult-cut';
   el.style.setProperty('--cc', CHAR[g.char].color);
-  el.innerHTML = `<div class="uc-band"><canvas width="160" height="160"></canvas><div><small>${CHAR[g.char].name} 필살기</small><b><span class="uc-emo">${g.icon}</span><span>${g.name}</span></b></div></div>`;
+  // 날아가는 모습을 가리지 않게: 화면 가운데는 비우고 위 · 아래 띠와 가장자리 빛만
+  const tape = `${'ULTIMATE ✦ '.repeat(12)}`;
+  el.innerHTML = `<div class="uc-vig"></div>
+    <div class="uc-bar top"><span class="uc-tape">${tape}</span></div>
+    <div class="uc-bar bot"><div class="uc-tag"><canvas width="160" height="160"></canvas>
+      <div class="uc-tx"><small>${CHAR[g.char].name} 필살기</small><b><span class="uc-emo">${g.icon}</span><span>${g.name}</span></b></div></div>
+      <span class="uc-tape r">${tape}</span></div>`;
   host.append(el);
   const cv = el.querySelector('canvas');
   drawCocobiFit(cv.getContext('2d'), SKIN[pl.equipped[g.char]] || SKIN[`${g.char}_normal`], 160, 160, { time: 300 });
   sfx('firework', { vol: 0.6 }); sfx('clear', { vol: 0.5, rate: 1.3 });
-  setTimeout(() => el.classList.add('out'), 1100);
-  setTimeout(() => el.remove(), 1600);
+  setTimeout(() => el.remove(), 2100);
+}
+// 골드카드 등장: 쾅! 빛 터짐 + 반짝이 (카드 밖으로 튀도록 화면 위에 따로)
+function goldReveal(card) {
+  if (!card.isConnected) return;
+  card.classList.remove('reveal'); void card.offsetWidth; card.classList.add('reveal');
+  const r = card.getBoundingClientRect();
+  const fx = document.createElement('div');
+  fx.className = 'g-burst';
+  fx.style.left = `${r.left + r.width / 2}px`; fx.style.top = `${r.top + r.height * 0.42}px`;
+  fx.innerHTML = '<span class="ring"></span><span class="flash"></span>';
+  for (let k = 0; k < 16; k++) {
+    const sp = document.createElement('i'), a = (k / 16) * Math.PI * 2 + Math.random() * 0.3, d = 110 + Math.random() * 90;
+    sp.style.setProperty('--x', `${Math.cos(a) * d}px`); sp.style.setProperty('--y', `${Math.sin(a) * d}px`);
+    sp.style.setProperty('--c', ['#FFE45C', '#FFFFFF', '#FFB000', '#FFF3B0'][k % 4]);
+    fx.append(sp);
+  }
+  document.body.append(fx);
+  setTimeout(() => fx.remove(), 1000);
+  sfx('star', { vol: 0.7, rate: 0.8 + Math.random() * 0.2 }); sfx('planet_hit', { vol: 0.5, rate: 1.2 });
 }
 // 골드카드 그림: 짙은 우주 + 도는 금빛 빛줄기 + 캐릭터 + 큰 아이콘
 function drawGoldArt(ctx, w, h, j, t) {

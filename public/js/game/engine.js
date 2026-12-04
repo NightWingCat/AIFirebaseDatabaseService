@@ -756,10 +756,15 @@ export class Game {
   // ── 필살기 발동 (골드카드) — 발사 순간 _launch 에서 ─────────────
   _applyUlt(p, g) {
     const t = this.time, st = p.stats, pl = this._aimPl(p) || this.planet, sl = this.stage.sling;
-    p.ult = g.id; p.gold = true;
-    this._flash = Math.max(this._flash, 0.55);
-    this._shake = Math.max(this._shake, 14);
+    p.ult = g.id; p.gold = true; p.ultMain = true;
+    this._flash = Math.max(this._flash, 0.3); // 화면을 덮지 않게 짧고 옅게
+    this._shake = Math.max(this._shake, 16);
     this._hitstop = Math.max(this._hitstop, 4);
+    this._slowUntil = Math.max(this._slowUntil, t + 220); // 쏘는 순간 잠깐 슬로모션
+    this._zoomKick = 0.2;
+    // 새총에서 금빛 충격파 두 겹 + 사방으로 뻗는 빛줄기
+    this.particles.push({ type: 'ring', x: p.x, y: p.y, r: 20, maxR: 420, rk: 0.1, lw: 8, life: 36, max: 36, color: '#FFF3B0' });
+    for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU + rand(-0.1, 0.1), s = rand(16, 26); this.particles.push({ type: 'rect', x: p.x + Math.cos(a) * 40, y: p.y + Math.sin(a) * 40, vx: Math.cos(a) * s, vy: Math.sin(a) * s, rot: a, w: rand(70, 120), h: 6, life: 16, max: 16, color: i % 2 ? '#FFFFFF' : '#FFD34A', drag: 0.9 }); }
     this.particles.push({ type: 'ring', x: p.x, y: p.y, r: 30, maxR: 260, rk: 0.14, lw: 14, life: 30, max: 30, color: '#FFD34A' });
     this.particles.push({ type: 'glow', x: p.x, y: p.y, size: 220, grow: 0.8, color: 'rgba(255,220,110,.95)', life: 26, max: 26 });
     sfx(`skill_${p.charId}`, { vol: 1 }); sfx('boost', { vol: 0.7, rate: 0.8 });
@@ -820,6 +825,7 @@ export class Game {
   _ultFly(p) {
     const t = this.time;
     if (p.embedded || p.frozenUntil > t) return;
+    if (p.ultMain && t - (p.auraAt || 0) >= 260) { p.auraAt = t; this.particles.push({ type: 'ring', x: p.x, y: p.y, r: p.r * 1.2, maxR: p.r * 4.2, rk: 0.18, lw: 5, life: 16, max: 16, color: '#FFD34A' }); }
     if (p.railPts && t - (p.railAt || 0) >= 90) { p.railAt = t; p.railPts.push({ x: p.x, y: p.y }); }
     if (p.blinkAt && t >= p.blinkAt) { p.blinkAt = 0; this._blink(p); return; }
     if (p.fracAt && t >= p.fracAt) { p.fracAt = 0; this.useSkill(p); if (p.dead) return; }
@@ -1214,6 +1220,7 @@ export class Game {
       p.angle += (p.vx > 0 ? 1 : -1) * Math.min(0.25, sp * 0.004);
       p.trail.push({ x: p.x, y: p.y });
       if (p.trail.length > 22) p.trail.shift();
+      if (p.gold && Math.random() < (p.ultMain ? 0.9 : 0.35)) this.particles.push({ type: 'img', img: `sparkle_${Math.random() < 0.5 ? 0 : 1}`, add: true, x: p.x + rand(-p.r, p.r), y: p.y + rand(-p.r, p.r), vx: -p.vx * 0.08 + rand(-1.5, 1.5), vy: -p.vy * 0.08 + rand(-1.5, 1.5), size: rand(14, 26) * (p.ultMain ? 1.2 : 0.8), life: 24, max: 24, drag: 0.93 });
       // 부스터 불꽃
       if (boosting || dashing) {
         const s = len(p.vx, p.vy) || 1, bx = -p.vx / s, by = -p.vy / s;
@@ -2196,7 +2203,17 @@ export class Game {
       const R = p.r * (1.9 + 0.15 * Math.sin(t / 70)), c = p.rainbow != null ? `hsla(${p.rainbow * 30},100%,65%,` : 'rgba(255,205,70,';
       const g = ctx.createRadialGradient(p.x, p.y, p.r * 0.4, p.x, p.y, R);
       g.addColorStop(0, `${c}.85)`); g.addColorStop(1, `${c}0)`);
-      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
+      if (p.ultMain) { // 주인공 필살기 총알: 천천히 도는 빛살 6갈래
+        ctx.translate(p.x, p.y); ctx.rotate(t / 260);
+        for (let i = 0; i < 6; i++) {
+          ctx.rotate(TAU / 6);
+          const L = p.r * (3 + 0.4 * Math.sin(t / 90 + i)), lg = ctx.createLinearGradient(0, 0, L, 0);
+          lg.addColorStop(0, 'rgba(255,240,170,.75)'); lg.addColorStop(1, 'rgba(255,200,60,0)');
+          ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(p.r * 0.6, -p.r * 0.22); ctx.lineTo(L, 0); ctx.lineTo(p.r * 0.6, p.r * 0.22); ctx.fill();
+        }
+      }
+      ctx.restore();
     }
     const boosting = p.boostUntil > t || p.dashUntil > t;
     const col = p.stats.char.color;

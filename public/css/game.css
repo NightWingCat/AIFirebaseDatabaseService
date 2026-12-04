@@ -512,6 +512,19 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
 @keyframes goldShine { 0% { transform: translateX(-45%); } 60%, 100% { transform: translateX(45%); } }
 .cards .card.gold.picked { border-color: #FFF0A0; box-shadow: 0 0 0 4px rgba(255, 220, 60, .8), 0 0 40px rgba(255, 190, 0, .8); }
 .cards.show .card.gold { animation: goldPulse 1.8s ease-in-out infinite; }
+.card.gold .g-rays { position: absolute; left: 50%; top: 42%; width: 220%; aspect-ratio: 1; translate: -50% -50%; z-index: 0; pointer-events: none; mix-blend-mode: screen; opacity: .35;
+  background: repeating-conic-gradient(rgba(255, 236, 160, .55) 0 8deg, transparent 8deg 22deg); animation: gRays 9s linear infinite; }
+@keyframes gRays { to { rotate: 360deg; } }
+.card.gold > .art, .card.gold > b, .card.gold > p, .card.gold > .grp, .card.gold > .g-swap { position: relative; z-index: 1; }
+.cards.show .card.gold.reveal { animation: goldReveal .6s cubic-bezier(.2, 1.6, .4, 1), goldPulse 1.8s ease-in-out .6s infinite; }
+@keyframes goldReveal { 0% { transform: scale(1.25); filter: brightness(2.2); } 100% { transform: scale(1); filter: brightness(1); } }
+.g-burst { position: fixed; z-index: 70; width: 0; height: 0; pointer-events: none; }
+.g-burst .ring { position: absolute; left: -70px; top: -70px; width: 140px; height: 140px; border-radius: 50%; border: 7px solid #FFE45C; animation: sring .6s ease-out forwards; }
+.g-burst .flash { position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 240, .95), rgba(255, 210, 80, 0) 65%); animation: sflash .45s ease-out forwards; }
+.g-burst i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; background: var(--c); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); animation: sfly .8s ease-out forwards; }
+/* 골드카드 찬스 라운드: 카드 창이 금빛으로 */
+#ov-cards.gold-round > .panel { box-shadow: 0 0 0 3px #FFD34A, 0 0 40px rgba(255, 196, 40, .55); }
+#ov-cards.gold-round .hint { color: #B87800; font-weight: 900; }
 @keyframes goldPulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.12); } }
 .card-get .card.real.gold { background: linear-gradient(160deg, #3A2410 0%, #6B4310 30%, #B8860B 52%, #5A3608 74%, #2A170A 100%); }
 .card-get .card.real.gold b { color: #FFE9A0; } .card-get .card.real.gold p { color: #FFF1C6; }
@@ -576,21 +589,28 @@ html.phone.portrait:not(.mobileview) #rotate-hint { position: fixed; inset: 0; z
 .ult-card:disabled { filter: grayscale(1); opacity: .45; }
 @media (prefers-color-scheme: dark) { .ult-card { background: linear-gradient(90deg, #4A2E08, #2E1C08); color: #FFF3D0; } }
 
-/* 필살기 발동 컷인 */
-.ult-cut { position: absolute; inset: 0; z-index: 12; pointer-events: none; display: grid; align-items: center; }
-.ult-cut .uc-band { display: flex; align-items: center; gap: 18px; padding: 10px 8vw; height: 150px;
-  background: linear-gradient(90deg, rgba(255, 180, 0, 0), rgba(255, 196, 0, .95) 18%, #FFE45C 50%, rgba(255, 196, 0, .95) 82%, rgba(255, 180, 0, 0));
-  transform: skewY(-6deg); animation: ucIn .35s cubic-bezier(.2, 1.4, .4, 1); box-shadow: 0 0 60px rgba(255, 200, 40, .7); }
-.ult-cut canvas { width: 140px; height: 140px; flex: none; transform: skewY(6deg); filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .25)); animation: ucFace .8s ease-out; }
-.ult-cut .uc-band > div { transform: skewY(6deg); display: grid; }
-.ult-cut small { font: 900 16px Nunito, "Noto Sans KR", sans-serif; color: #7A3E00; letter-spacing: 1px; }
-.ult-cut b { font: 900 clamp(28px, 5vw, 52px) "Noto Sans KR", sans-serif; color: #fff; letter-spacing: .5px; display: flex; align-items: center; gap: .3em;
-  text-shadow: 2px 0 0 #7A3E00, -2px 0 0 #7A3E00, 0 2px 0 #7A3E00, 0 -2px 0 #7A3E00, 1.5px 1.5px 0 #7A3E00, -1.5px 1.5px 0 #7A3E00, 1.5px -1.5px 0 #7A3E00, -1.5px -1.5px 0 #7A3E00, 0 5px 0 #7A3E00; }
-.ult-cut b .uc-emo { text-shadow: none; filter: drop-shadow(0 3px 0 rgba(122, 62, 0, .55)); }
-.ult-cut.out .uc-band { animation: ucOut .45s ease-in forwards; }
-@keyframes ucIn { from { transform: skewY(-6deg) translateX(-110%); } to { transform: skewY(-6deg) translateX(0); } }
-@keyframes ucOut { to { transform: skewY(-6deg) translateX(110%); opacity: 0; } }
-@keyframes ucFace { from { transform: skewY(6deg) scale(.4) rotate(-20deg); } to { transform: skewY(6deg) scale(1) rotate(0); } }
+/* 필살기 발동 컷인 — 화면 가운데(날아가는 총알)는 비워 두고 위 · 아래 시네마 띠 + 가장자리 금빛 */
+.ult-cut { position: absolute; inset: 0; z-index: 12; pointer-events: none; overflow: hidden; }
+.uc-vig { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 58%, rgba(255, 190, 40, .5) 100%); animation: ucVig 1.4s ease-out forwards; }
+@keyframes ucVig { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+.uc-bar { position: absolute; left: 0; right: 0; display: flex; align-items: center; overflow: visible;
+  background: linear-gradient(180deg, rgba(20, 12, 4, .9), rgba(46, 28, 6, .86)); }
+.uc-bar.top { top: 0; height: clamp(26px, 5vh, 38px); box-shadow: 0 2px 0 #FFD34A, 0 6px 18px rgba(255, 190, 40, .35); animation: ucTop 2s cubic-bezier(.2, .9, .3, 1) forwards; }
+.uc-bar.bot { bottom: 0; height: clamp(56px, 11vh, 86px); box-shadow: 0 -2px 0 #FFD34A, 0 -6px 18px rgba(255, 190, 40, .35); animation: ucBot 2s cubic-bezier(.2, .9, .3, 1) forwards; }
+@keyframes ucTop { 0% { transform: translateY(-110%); } 12%, 82% { transform: translateY(0); } 100% { transform: translateY(-110%); } }
+@keyframes ucBot { 0% { transform: translateY(110%); } 12%, 82% { transform: translateY(0); } 100% { transform: translateY(110%); } }
+.uc-tape { white-space: nowrap; font: 900 12px Nunito, sans-serif; letter-spacing: 3px; color: rgba(255, 211, 74, .8); animation: ucTape 2s linear forwards; }
+.uc-tape.r { position: absolute; right: 0; bottom: 6px; font-size: 10px; color: rgba(255, 211, 74, .35); animation-direction: reverse; }
+@keyframes ucTape { from { transform: translateX(0); } to { transform: translateX(-30%); } }
+.uc-tag { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 12px; height: 100%; padding: 0 0 8px 4vw; }
+.ult-cut canvas { width: clamp(84px, 16vh, 120px); height: clamp(84px, 16vh, 120px); flex: none; margin-top: -40px; filter: drop-shadow(0 0 10px rgba(255, 210, 60, .8)); animation: ucFace .5s cubic-bezier(.2, 1.6, .4, 1) .1s both; }
+.uc-tx { display: grid; line-height: 1.1; animation: ucTx .4s cubic-bezier(.2, 1.4, .4, 1) .15s both; }
+.ult-cut small { font: 900 13px Nunito, "Noto Sans KR", sans-serif; color: #FFD34A; letter-spacing: 1px; }
+.ult-cut b { font: 900 clamp(20px, 3.4vw, 34px) "Noto Sans KR", sans-serif; color: #FFF6D8; display: flex; align-items: center; gap: .3em;
+  text-shadow: 0 2px 0 #7A3E00, 0 0 14px rgba(255, 200, 60, .65); }
+.ult-cut b .uc-emo { text-shadow: none; filter: drop-shadow(0 0 6px rgba(255, 210, 60, .8)); }
+@keyframes ucFace { from { transform: translateX(-140%) scale(.6) rotate(-20deg); } to { transform: none; } }
+@keyframes ucTx { from { opacity: 0; transform: translateX(-30px); } to { opacity: 1; transform: none; } }
 
 /* 필살기 [사용] 버튼 — 쓸 수 있으면 통통 튀고 파동이 주기적으로 퍼진다 */
 .ult-card { position: relative; overflow: visible; }
