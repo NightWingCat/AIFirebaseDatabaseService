@@ -656,7 +656,7 @@ export class Game {
       it.x += it.vx; it.y += it.vy;
     }
   }
-  _magnetR(p) { return p.ultMag ? 6000 : 330 * Math.sqrt(p.grow); }
+  _magnetR(p) { return 330 * Math.sqrt(p.grow); }
 
   // ── 발사 · 스킬 ─────────────────────────────────────
   _launch(pullX, pullY) {
@@ -766,29 +766,31 @@ export class Game {
     sfx(`skill_${p.charId}`, { vol: 1 }); sfx('boost', { vol: 0.7, rate: 0.8 });
     const toCore = (q) => { const dx = pl.x - q.x, dy = pl.y - q.y, d = len(dx, dy) || 1; return { x: dx / d, y: dy / d }; };
     switch (g.id) {
-      case 'lobi_rail': { // 일직선 초고속 — 지층 · 방어막 무시하고 핵으로
+      case 'lobi_rail': { // 일직선 초고속 — 지층 · 방어막 무시하고 핵으로, 지나온 길은 꽂히는 순간 번개 폭발
         const u = toCore(p), s = MAX_SPEED * 1.1;
         p.vx = u.x * s; p.vy = u.y * s; p.dir = u.x < 0 ? -1 : 1;
-        Object.assign(p, { home: { pl, speed: s, turn: 0.6, acc: 4 }, phase: true, ghostWalls: true, coreK: 2.2, skillLeft: 0 });
+        Object.assign(p, { home: { pl, speed: s, turn: 0.6, acc: 4 }, phase: true, ghostWalls: true, coreK: 2.2, skillLeft: 0, railPts: [] });
         p.dashUntil = t + 6000;
         break;
       }
-      case 'lobi_chain': p.chain = 8; break;
-      case 'lobi_endless': p.skillLeft = Math.max(p.skillLeft, 3); p.dashK = 2.5; p.coreK = 1.3; break;
+      case 'lobi_blink': Object.assign(p, { blinkAt: t + 220, skillLeft: 0, ghostWalls: true }); break;
+      case 'lobi_storm': Object.assign(p, { storm: true, stormAt: t + 250, dashK: 1.6, coreK: 1.3 }); p.skillLeft = Math.max(p.skillLeft, 3); break;
       case 'lobi_thunder': this._thunder(p, pl); break;
       case 'lobi_clone': {
         const sp = len(p.vx, p.vy), a0 = Math.atan2(p.vy, p.vx);
-        for (const da of [-0.07, 0.07]) {
+        for (const da of [-0.14, -0.07, 0.07, 0.14]) {
           const q = this._makeProjectile(sl.x, sl.y, st, { x: Math.cos(a0 + da) * sp, y: Math.sin(a0 + da) * sp });
-          Object.assign(q, { gold: true, ult: 'lobi_clone' });
+          Object.assign(q, { gold: true, ult: 'lobi_clone', fx: {}, shieldLeft: 0 });
         }
-        this._puff(sl.x, sl.y, '#9BE3FF', 14);
+        this._puff(sl.x, sl.y, '#9BE3FF', 18);
+        this._text(sl.x, sl.y - 170, '로비 군단 출격!', '#9BE3FF', 30);
         break;
       }
       case 'coco_heart': case 'coco_firework': case 'coco_fractal': break; // 분열할 때 (_ultSplit)
       case 'coco_rain': this._rain(p, pl); break;
-      case 'coco_giant': p.grow = 2.6; p.r = p.r0 * p.grow; p.coreK = 1.2; break;
-      case 'papa_mega': case 'papa_quake': break; // 쿵! 할 때 (useSkill)
+      case 'coco_giant': p.grow = 2.6; p.r = p.r0 * p.grow; p.coreK = 1.2; p.heartQuake = true; break;
+      case 'papa_mega': p.grow = 2.2; p.r = p.r0 * p.grow; break; // 쿵! 할 때 (useSkill → _buttSlam)
+      case 'papa_quake': break; // 쿵! 할 때 (useSkill → _splitEarth)
       case 'papa_nuke': { // 유도 미사일 — 천천히 방향을 틀며 핵으로
         const s = Math.max(26, len(p.vx, p.vy));
         Object.assign(p, { home: { pl, speed: 30, turn: 0.07, acc: 0.6, delay: 200 }, phase: true, ghostWalls: true, coreK: 1.5 });
@@ -798,11 +800,11 @@ export class Game {
       }
       case 'papa_meteor': p.meteorCall = true; break;
       case 'papa_tank': p.tank = true; p.grow = 1.8; p.r = p.r0 * p.grow; p.coreK = 1.4; break;
-      case 'mama_orbital': p.rockets = 6; p.rocketAt = t + 450; break;
+      case 'mama_hunt': Object.assign(p, { hunt: 6, huntAt: t + 250, ghostWalls: true, skillLeft: 0 }); break;
+      case 'mama_orbital': p.rockets = 8; p.rocketAt = t + 400; break;
       case 'mama_hole': break; // 행성에 닿을 때 (_planetHit)
-      case 'mama_magnet': p.ultMag = true; p.magnetUntil = t + 12000; p.starCap = 0.8; p.coreK = 1.2; break;
       case 'mama_shield': p.shieldLeft = 3; p.shieldBoost = true; p.coreK = 1.5; break;
-      case 'mama_mega': p.skillLeft = Math.max(p.skillLeft, 3); p.boostK = 1.8; p.coreK = 1.5; break;
+      case 'mama_mega': p.skillLeft = Math.max(p.skillLeft, 4); p.boostK = 1.5; p.coreK = 1.4; p.flame = true; break;
     }
   }
   // 유도: 목표(행성 핵 또는 지점)로 방향을 틀며 가속 — 중력 무시
@@ -815,17 +817,161 @@ export class Game {
     if (Math.abs(p.vx) > 3) p.dir = p.vx < 0 ? -1 : 1;
     if (Math.random() < 0.6) this.particles.push({ type: 'circle', x: p.x - p.vx * 0.6, y: p.y - p.vy * 0.6, vx: -p.vx * 0.08 + rand(-1, 1), vy: -p.vy * 0.08 + rand(-1, 1), size: rand(4, 8), life: 18, max: 18, color: Math.random() < 0.5 ? '#FFD34A' : '#FFFFFF', drag: 0.9 });
   }
-  // 날아가는 동안: 🛰️ 궤도 폭격 미니 로켓
+  // 날아가는 동안: 레일건 길 기록 · 번개 폭풍 · 화염 부스터 · 추적 · 전광석화 · 대증식 · 궤도 폭격
   _ultFly(p) {
-    if (!p.rockets || p.embedded || this.time < p.rocketAt) return;
+    const t = this.time;
+    if (p.embedded || p.frozenUntil > t) return;
+    if (p.railPts && t - (p.railAt || 0) >= 90) { p.railAt = t; p.railPts.push({ x: p.x, y: p.y }); }
+    if (p.blinkAt && t >= p.blinkAt) { p.blinkAt = 0; this._blink(p); return; }
+    if (p.fracAt && t >= p.fracAt) { p.fracAt = 0; this.useSkill(p); if (p.dead) return; }
+    if (p.storm && t >= p.stormAt) this._stormTick(p);
+    if (p.flame && p.boostUntil > t && t - (p.flameAt || 0) >= 80) this._flameTick(p);
+    if (p.hunt != null) this._huntTick(p);
+    if (!p.rockets || t < p.rocketAt) return;
     const pl = this._aimPl(p) || this.alivePlanets[0];
     if (!pl) return;
-    p.rockets--; p.rocketAt = this.time + 420;
+    p.rockets--; p.rocketAt = t + 360;
     const a = Math.atan2(p.vy, p.vx) + rand(-0.9, 0.9), s = 22;
     const q = this._makeProjectile(p.x, p.y, p.stats, { x: Math.cos(a) * s, y: Math.sin(a) * s }, p);
-    Object.assign(q, { gold: true, home: { pl, speed: 36, turn: 0.12, acc: 1.5, delay: 120 }, phase: true, ghostWalls: true, coreK: 0.45, fx: {}, skillLeft: 0, boostUntil: this.time + 8000 });
+    Object.assign(q, { gold: true, home: { pl, speed: 36, turn: 0.12, acc: 1.5, delay: 120 }, phase: true, ghostWalls: true, coreK: 0.45, bomb: 1, fx: {}, skillLeft: 0, boostUntil: t + 8000 });
     q.r = q.r0 = p.r * 0.45; q.grow = 1;
     sfx('launch', { vol: 0.35, rate: 1.6, pan: this._pan(p.x) });
+  }
+  // 🌩️ 번개 폭풍: 가까운 외계인 2마리 + 가까운 지층에 번개
+  _stormTick(p) {
+    const t = this.time, atk = this._power(p), cp = this._corePower(p);
+    p.stormAt = t + 140;
+    const near = this.enemies.filter((e) => !e.dead && len(e.position.x - p.x, e.position.y - p.y) < 420)
+      .sort((a, b) => len(a.position.x - p.x, a.position.y - p.y) - len(b.position.x - p.x, b.position.y - p.y)).slice(0, 2);
+    for (const e of near) {
+      this._bolt(p.x, p.y, e.position.x, e.position.y, '#BDF2FF', 9);
+      this._damageEnemy(e, Math.max(80 * atk, e.game.maxHp * (e.game.type === 'boss' ? 0.1 : 0.6)), e.position, false);
+    }
+    let hit = near.length > 0;
+    for (const pl of this.alivePlanets) {
+      const dx = p.x - pl.x, dy = p.y - pl.y, d = len(dx, dy);
+      if (d - pl.R > 280) continue;
+      const a = Math.atan2(dy, dx) + rand(-0.35, 0.35), x = pl.x + Math.cos(a) * pl.R * 0.9, y = pl.y + Math.sin(a) * pl.R * 0.9;
+      this._bolt(p.x, p.y, x, y, '#9BE3FF', 11);
+      this._blast(x, y, 90, 70 * atk, p, '#9BE3FF', false, CORE_HIT * 0.04 * cp);
+      hit = true;
+    }
+    if (hit) sfx('crit', { vol: 0.35, rate: rand(1.2, 1.6), pan: this._pan(p.x) });
+    // 몸에 두른 번개 (작은 지그재그)
+    const a = Math.random() * TAU;
+    this._bolt(p.x, p.y, p.x + Math.cos(a) * p.r * 2.6, p.y + Math.sin(a) * p.r * 2.6, '#FFFFFF', 4);
+  }
+  // 🔥 화염 부스터: 부스터 중 행성 · 외계인 가까이에선 지나간 자리가 불탄다
+  _flameTick(p) {
+    const t = this.time;
+    p.flameAt = t;
+    for (let i = 0; i < 2; i++) this.particles.push({ type: 'img', img: 'fire', add: true, x: p.x + rand(-p.r, p.r), y: p.y + rand(-p.r, p.r), vx: rand(-1, 1), vy: rand(-2, 0), rot: 0, size: p.r * rand(1.4, 2.2), life: 40, max: 40, drag: 0.94 });
+    const nearPl = this.alivePlanets.some((pl) => len(p.x - pl.x, p.y - pl.y) - pl.R < 130);
+    const nearE = this.enemies.some((e) => !e.dead && len(e.position.x - p.x, e.position.y - p.y) < 160);
+    if (!nearPl && !nearE) return;
+    this._blast(p.x, p.y, 80 + p.r, 45 * this._power(p), p, '#FF6A2E', false, CORE_HIT * 0.03 * this._corePower(p));
+  }
+  // 🎯 엄마는 다 보여: 가장 가까운 외계인을 끝까지 쫓아가 들이받기 → 다 끝나면 핵으로
+  _huntTick(p) {
+    const t = this.time;
+    if (t < p.huntAt) return;
+    let e = p.huntE;
+    if (e && (e.dead || e.flung)) e = p.huntE = null;
+    if (!e && p.hunt > 0) {
+      let bd = 1e9;
+      for (const q of this.enemies) { if (q.dead) continue; const d = len(q.position.x - p.x, q.position.y - p.y); if (d < bd) { bd = d; e = q; } }
+      if (e) {
+        p.huntE = e; p.phase = true;
+        p.home = { tx: e.position.x, ty: e.position.y, speed: 38, turn: 0.3, acc: 2.5 };
+        p.boostUntil = Math.max(p.boostUntil, t + 1500);
+        this._text(e.position.x, e.position.y - 70, '👀 찾았다!', '#FF8FB1', 24);
+        sfx('boost', { vol: 0.6, rate: 1.2, pan: this._pan(p.x) });
+      }
+    }
+    if (e) {
+      p.home = p.home || { speed: 38, turn: 0.3, acc: 2.5 };
+      p.home.tx = e.position.x; p.home.ty = e.position.y; p.home.pl = null;
+      if (len(e.position.x - p.x, e.position.y - p.y) < e.game.r + p.r + 14) {
+        this._damageEnemy(e, Math.max(220 * this._power(p), e.game.maxHp * (e.game.type === 'boss' ? 0.35 : 1.5)), e.position, false);
+        this.particles.push({ type: 'ring', x: e.position.x, y: e.position.y, r: 20, maxR: 160, rk: 0.2, lw: 9, life: 18, max: 18, color: '#FF8FB1' });
+        this._text(e.position.x, e.position.y - 50, '쾅!', '#FFC34A', 28);
+        this._hitstop = Math.max(this._hitstop, 3); this._shake = Math.max(this._shake, 10);
+        sfx('crit', { vol: 0.7, pan: this._pan(p.x) });
+        p.hunt--; p.huntE = null; p.huntAt = t + 100;
+        p.vx *= -0.4; p.vy *= -0.4; // 들이받고 살짝 튕겨 나와 다음 목표로
+      }
+      return;
+    }
+    // 더 쫓을 외계인이 없으면: 핵으로 마지막 돌격
+    p.hunt = null;
+    const pl = this._aimPl(p) || this.alivePlanets[0];
+    if (!pl) return;
+    Object.assign(p, { home: { pl, speed: 40, turn: 0.3, acc: 3 }, phase: true, coreK: 1.6 });
+    p.boostUntil = Math.max(p.boostUntil, t + 3000);
+    this._text(p.x, p.y - 80, '이제 핵이다!', '#FFD34A', 28);
+    sfx('boost', { vol: 0.8 });
+  }
+  // 💨 전광석화: 외계인 사이를 순간이동하며 베고 → 핵 바로 앞에 나타나 꽂힌다
+  _blink(p) {
+    const t = this.time, atk = this._power(p), STEP = 150;
+    const left = this.enemies.filter((e) => !e.dead), targets = [];
+    let from = { x: p.x, y: p.y };
+    while (targets.length < 6 && left.length) {
+      let bi = 0, bd = 1e9;
+      left.forEach((e, i) => { const d = len(e.position.x - from.x, e.position.y - from.y); if (d < bd) { bd = d; bi = i; } });
+      const e = left.splice(bi, 1)[0];
+      targets.push(e); from = { x: e.position.x, y: e.position.y };
+    }
+    p.frozenUntil = t + 1e9;
+    const zap = (x, y) => {
+      this.particles.push({ type: 'glow', x: p.x, y: p.y, size: p.r * 3, color: 'rgba(255,240,140,.9)', life: 14, max: 14 });
+      this._bolt(p.x, p.y, x, y, '#FFE45C', 12);
+      p.x = x; p.y = y; p.trail.length = 0;
+      sfx('whoosh', { vol: 0.6, rate: 1.7, pan: this._pan(x) });
+    };
+    targets.forEach((e, k) => this._later(k * STEP, () => {
+      if (p.dead) return;
+      zap(e.position.x + rand(-20, 20), e.position.y - e.game.r - p.r * 0.5);
+      if (!e.dead) this._damageEnemy(e, Math.max(150 * atk, e.game.maxHp * (e.game.type === 'boss' ? 0.3 : 1.5)), e.position, false);
+      for (let i = 0; i < 2; i++) { const a = rand(0, Math.PI); this.particles.push({ type: 'rect', x: e.position.x, y: e.position.y, vx: 0, vy: 0, rot: a, w: 130, h: 6, life: 10, max: 10, color: i ? '#FFFFFF' : '#FFE45C' }); }
+      this._text(e.position.x, e.position.y - 70, '번쩍!', '#FFE45C', 24);
+      sfx('crit', { vol: 0.6, rate: 1.4, pan: this._pan(e.position.x) });
+      this._hitstop = Math.max(this._hitstop, 2);
+    }));
+    const k = targets.length;
+    this._later(k * STEP + 80, () => {
+      if (p.dead) return;
+      p.frozenUntil = 0;
+      const pl = this._aimPl(p) || this.alivePlanets[0];
+      if (!pl) return;
+      const a = Math.atan2(p.y - pl.y, p.x - pl.x), D = pl.R + 240, s = MAX_SPEED * 1.1;
+      zap(pl.x + Math.cos(a) * D, pl.y + Math.sin(a) * D);
+      p.vx = -Math.cos(a) * s; p.vy = -Math.sin(a) * s; p.dir = p.vx < 0 ? -1 : 1;
+      Object.assign(p, { home: { pl, speed: s, turn: 0.6, acc: 4 }, phase: true, coreK: 1.8 });
+      p.dashUntil = this.time + 3000;
+      this._text(p.x, p.y - 90, '💨 전광석화!!', '#FFE45C', 34);
+      this._flash = Math.max(this._flash, 0.4);
+    });
+    this._busyUntil = Math.max(this._busyUntil, t + k * STEP + 600);
+  }
+  // ⚡ 레일건: 핵에 꽂히는 순간 지나온 길이 번개 폭발로 줄줄이
+  _railBurst(p) {
+    const pts = p.railPts.filter((_, i) => i % 2 === 0), atk = this._power(p), cp = this._corePower(p);
+    p.railPts = null;
+    pts.forEach((q, i) => this._later(40 + i * 45, () => {
+      const nx = pts[i + 1] || q;
+      this._bolt(q.x, q.y, nx.x, nx.y, '#BDF2FF', 14);
+      this._blast(q.x, q.y, 110, 70 * atk, p, '#9BE3FF', false, CORE_HIT * 0.06 * cp);
+      if (i % 3 === 0) sfx('crit', { vol: 0.45, rate: 0.9 + i * 0.03 });
+    }));
+    this._busyUntil = Math.max(this._busyUntil, this.time + 40 + pts.length * 45 + 400);
+  }
+  // 외계인을 폭풍에 휩쓸려 날아가게 (행성 폭발 때와 같은 연출)
+  _flingEnemy(e, cx, cy, s0 = rand(15, 22)) {
+    const dx = e.position.x - cx, dy = e.position.y - cy, d = len(dx, dy) || 1, ux = dx / d, uy = dy / d, side = rand(-0.25, 0.25);
+    e.flung = { vx: (ux - uy * side) * s0, vy: (uy + ux * side) * s0, vr: (Math.random() < 0.5 ? -1 : 1) * rand(0.05, 0.09), born: this.time, delay: rand(0, 60), s0, ux, uy };
+    e.game.hitFlash = 1;
+    this._killEnemy(e, true);
   }
   // 코코 분열 조각에 필살기 효과
   _ultSplit(p, kids, pl) {
@@ -833,80 +979,93 @@ export class Game {
       for (const k of kids) Object.assign(k, { gold: true, home: { pl: pl || this.alivePlanets[0], speed: 34, turn: 0.13, acc: 1, delay: 100 }, phase: true, ghostWalls: true, coreK: 0.7 });
       this._text(p.x, p.y - 80, '💘 하트 유도탄!', '#FF8FB1', 28);
     } else if (p.ult === 'coco_firework') for (const k of kids) Object.assign(k, { gold: true, fire: true });
-    else if (p.ult === 'coco_fractal') for (const k of kids) Object.assign(k, { gold: true, canSplit: true, skillLeft: 1, autoAt: this.time + 260, ult: 'coco_fractal2' });
-    else if (p.ult === 'coco_fractal2') for (const k of kids) k.coreK = 0.6;
+    else if (p.ult === 'coco_fractal') { for (const k of kids) Object.assign(k, { gold: true, skillLeft: 1, fracAt: this.time + 160, ult: 'coco_fractal2' }); this._text(p.x, p.y - 80, '🧬 대증식!', '#FF8FB1', 28); }
+    else if (p.ult === 'coco_fractal2') for (const k of kids) { Object.assign(k, { gold: true, skillLeft: 1, fracAt: this.time + 140, ult: 'coco_fractal3', coreK: 0.6 }); k.r0 *= 0.85; k.r = k.r0 * k.grow; }
+    else if (p.ult === 'coco_fractal3') for (const k of kids) { k.gold = true; k.coreK = 0.4; k.r0 *= 0.6; k.r = k.r0 * k.grow; }
   }
   // 번개 한 줄기 (지그재그) — 그리기는 space.js drawFx 'bolt'
   _bolt(x1, y1, x2, y2, color = '#BDF2FF', w = 10) {
     this.particles.push({ type: 'bolt', x: x1, y: y1, x2, y2, seed: Math.random() * 1e4, w, color, life: 16, max: 16 });
   }
-  // 🌩️ 번개 사슬: 가까운 외계인부터 8마리 → 마지막엔 핵
-  _chainLightning(p) {
-    p.chain = 0;
-    let from = { x: p.x, y: p.y };
-    const hit = new Set(), atk = this._power(p), core = CORE_HIT * 0.5 * this._corePower(p);
-    let k = 0;
-    for (; k < 8; k++) {
-      let best = null, bd = 1100;
-      for (const e of this.enemies) { if (e.dead || hit.has(e)) continue; const d = len(e.position.x - from.x, e.position.y - from.y); if (d < bd) { bd = d; best = e; } }
-      if (!best) break;
-      hit.add(best);
-      const f = from, e = best;
-      this._later(70 * k, () => {
-        this._bolt(f.x, f.y, e.position.x, e.position.y);
-        this._damageEnemy(e, Math.max(e.game.maxHp * (e.game.type === 'boss' ? 0.4 : 1.2), 200 * atk), e.position, false);
-        sfx('crit', { vol: 0.5, rate: 1.3 + k * 0.05, pan: this._pan(e.position.x) });
-      });
-      from = { x: e.position.x, y: e.position.y };
-    }
-    const pl = this._aimPl(p) || this.alivePlanets[0], f = from;
-    if (pl) this._later(70 * k + 80, () => { if (pl.gone) return; this._bolt(f.x, f.y, pl.x, pl.y, '#FFE45C', 16); this._coreDamage(core, { x: pl.x, y: pl.y }, pl); this._flash = Math.max(this._flash, 0.4); sfx('boss_hit', { vol: 0.8 }); });
-    this._busyUntil = Math.max(this._busyUntil, this.time + 70 * k + 400);
-    this._text(p.x, p.y - 80, '🌩️ 번개 사슬!', '#BDF2FF', 28);
-  }
-  // 🔱 뇌신 강림: 행성 표면에 번개 기둥 5개
+  // 🔱 뇌신 강림: 행성 표면에 번개 기둥 6개 → 초거대 낙뢰가 핵 직격
   _thunder(p, pl) {
-    const atk = this._power(p), core = CORE_HIT * 0.45 * this._corePower(p);
-    for (let i = 0; i < 5; i++) {
-      this._later(450 + i * 260, () => {
+    const atk = this._power(p), cp = this._corePower(p), N = 6;
+    for (let i = 0; i < N; i++) {
+      this._later(450 + i * 230, () => {
         const q = pl.gone ? this.alivePlanets[0] : pl;
         if (!q) return;
-        const a = -Math.PI / 2 + rand(-1.4, 1.4), x = q.x + Math.cos(a) * q.R * 0.8, y = q.y + Math.sin(a) * q.R * 0.8;
+        const a = -Math.PI / 2 + rand(-1.5, 1.5), x = q.x + Math.cos(a) * q.R * 0.8, y = q.y + Math.sin(a) * q.R * 0.8;
         this._bolt(x + rand(-120, 120), y - 1300, x, y, '#BDF2FF', 22);
-        this._blast(x, y, 150, 140 * atk, p, '#9BE3FF', true, core);
+        this._blast(x, y, 150, 140 * atk, p, '#9BE3FF', true, CORE_HIT * 0.3 * cp);
         this._flash = Math.max(this._flash, 0.35);
         sfx('crit', { vol: 0.8, rate: 0.7 });
       });
     }
-    this._busyUntil = Math.max(this._busyUntil, this.time + 450 + 5 * 260 + 300);
+    const T = 450 + N * 230 + 250;
+    this._later(T - 250, () => { const q = pl.gone ? this.alivePlanets[0] : pl; if (q) this._text(q.x, q.y - q.R - 140, '⚡ 하늘이 갈라진다…!', '#FFE45C', 34, 70); });
+    this._later(T, () => {
+      const q = pl.gone ? this.alivePlanets[0] : pl;
+      if (!q) return;
+      for (let k = 0; k < 4; k++) this._bolt(q.x + rand(-160, 160), q.y - 2600, q.x + rand(-30, 30), q.y, k ? '#BDF2FF' : '#FFFFFF', k ? 26 : 64);
+      this._flash = 1; this._shake = 34; this._hitstop = Math.max(this._hitstop, 8);
+      this._blast(q.x, q.y, q.R * 0.45, 160 * atk, p, '#FFE45C', true, CORE_HIT * 1.0 * cp);
+      for (let i = 0; i < 3; i++) this.particles.push({ type: 'ring', x: q.x, y: q.y, r: q.R * 0.2, maxR: q.R * (1.3 + i * 0.35), rk: 0.1, lw: 16, life: 34, max: 34, color: i % 2 ? '#FFFFFF' : '#9BE3FF' });
+      this._text(q.x, q.y - q.R - 80, '⚡ 초거대 낙뢰!!', '#FFE45C', 46, 100);
+      sfx('boss_hit', { vol: 1 }); sfx('crit', { vol: 1, rate: 0.5 });
+    });
+    this._busyUntil = Math.max(this._busyUntil, this.time + T + 500);
   }
-  // 🌈 무지개 소나기: 행성 하늘에서 12발
+  // 🌈 코코 소나기: 행성 하늘에서 미니 코코 16명 — 닿는 곳마다 하트 폭발
   _rain(p, pl) {
-    for (let i = 0; i < 12; i++) {
-      this._later(600 + i * 90, () => {
+    const N = 16;
+    for (let i = 0; i < N; i++) {
+      this._later(600 + i * 75, () => {
         const q = pl.gone ? this.alivePlanets[0] : pl;
         if (!q) return;
-        const a = -Math.PI / 2 + (i / 11 - 0.5) * 2.2, D = q.R + 650;
+        const a = -Math.PI / 2 + (i / (N - 1) - 0.5) * 2.4, D = q.R + 650;
         const x = q.x + Math.cos(a) * D, y = q.y + Math.sin(a) * D;
         const b = this._makeProjectile(x, y, p.stats, { x: -Math.cos(a) * 30, y: -Math.sin(a) * 30 }, p);
-        Object.assign(b, { gold: true, rainbow: i, home: { pl: q, speed: 36, turn: 0.1, acc: 1 }, ghostWalls: true, coreK: 0.35, fx: {}, skillLeft: 0 });
-        this.particles.push({ type: 'glow', x, y, size: 50, color: `hsla(${i * 30},100%,70%,.9)`, life: 14, max: 14 });
+        Object.assign(b, { gold: true, rainbow: i * 2, heartPop: true, home: { pl: q, speed: 36, turn: 0.1, acc: 1 }, ghostWalls: true, coreK: 0.3, fx: {}, skillLeft: 0 });
+        this.particles.push({ type: 'glow', x, y, size: 50, color: `hsla(${i * 22},100%,70%,.9)`, life: 14, max: 14 });
+        if (i % 3 === 0) sfx('slime_pop', { vol: 0.4, rate: 1.4 });
       });
     }
-    this._busyUntil = Math.max(this._busyUntil, this.time + 600 + 12 * 90 + 300);
+    this._text(pl.x, pl.y - pl.R - 120, '🌈 코코 소나기!', '#FF8FB1', 34, 80);
+    this._busyUntil = Math.max(this._busyUntil, this.time + 600 + N * 75 + 300);
   }
-  // 🌋 지진 연쇄: 같은 자리에 커지는 여진 3번
-  _quake(p, R0) {
-    const x = p.x, y = p.y, atk = this._power(p), core = CORE_PAPA * 0.9 * this._corePower(p);
-    for (let k = 1; k <= 3; k++) {
-      this._later(k * 420, () => {
-        const R = R0 * (1 + 0.35 * k);
-        this._blast(x, y, R, 90 * atk, p, '#FF7A2E', true, core);
-        this._text(x, y - R * 0.5, `여진 ${k}!`, '#FF9A3D', 26 + k * 4);
-        this._shake = Math.max(this._shake, 14 + k * 5);
+  // 🌋 대지 가르기: 쿵! 한 자리에서 행성 표면을 따라 양쪽으로 폭발이 달려 나가 반대편에서 대폭발
+  _splitEarth(p) {
+    const pl = (p.planetHit && !p.planetHit.gone && p.planetHit) || this._aimPl(p) || this.alivePlanets[0];
+    if (!pl) return;
+    const a0 = Math.atan2(p.y - pl.y, p.x - pl.x), N = 8, atk = this._power(p), core = CORE_PAPA * 0.15 * this._corePower(p);
+    this._text(p.x, p.y - 130, '🌋 대지 가르기!', '#FF9A3D', 36, 90);
+    for (let k = 1; k <= N; k++) {
+      this._later(k * 110, () => {
+        if (pl.gone) return;
+        const last = k === N;
+        for (const sd of last ? [1] : [-1, 1]) {
+          const a = a0 + sd * (k * Math.PI) / N, r = pl.R * 0.88;
+          this._blast(pl.x + Math.cos(a) * r, pl.y + Math.sin(a) * r, last ? 260 : 120 + k * 6, (last ? 160 : 80) * atk, p, '#FF7A2E', last, last ? core * 4 : core);
+        }
+        this._shake = Math.max(this._shake, last ? 30 : 12);
+        sfx(last ? 'boss_hit' : 'planet_crack', { vol: last ? 0.9 : 0.6, rate: 0.8 + k * 0.05 });
+        if (last) { this._flash = Math.max(this._flash, 0.6); this._text(pl.x + Math.cos(a0 + Math.PI) * pl.R, pl.y + Math.sin(a0 + Math.PI) * pl.R - 80, '콰광!!', '#FFD34A', 40); }
       });
     }
-    this._busyUntil = Math.max(this._busyUntil, this.time + 3 * 420 + 300);
+    this._busyUntil = Math.max(this._busyUntil, this.time + N * 110 + 400);
+  }
+  // 🍑 초거대 엉덩방아: 행성이 흔들려 표면의 외계인이 전부 튕겨 날아간다 (UFO · 대장은 큰 피해)
+  _buttSlam(p) {
+    const pl = (p.planetHit && !p.planetHit.gone && p.planetHit) || this._aimPl(p) || this.alivePlanets[0];
+    this._text(p.x, p.y - 170, '🍑 엉덩방아!!', '#FFD34A', 48, 100);
+    this._shake = 40; this._hitstop = Math.max(this._hitstop, 8);
+    if (!pl || pl.gone) return;
+    for (let i = 0; i < 3; i++) this.particles.push({ type: 'ring', x: pl.x, y: pl.y, r: pl.R * 0.9, maxR: pl.R * (1.5 + i * 0.3), rk: 0.1, lw: 14, life: 30 + i * 6, max: 30 + i * 6, color: i % 2 ? '#FFFFFF' : '#FF9A3D' });
+    for (const e of this.enemies) {
+      if (e.dead || (e.pl || this.planet) !== pl) continue;
+      if (e.orbit || e.game.type === 'boss') { this._damageEnemy(e, e.game.maxHp * 0.45, e.position, false); continue; }
+      this._flingEnemy(e, pl.x, pl.y);
+    }
   }
   // ☢️ 핵 탄두: 핵에 꽂히면 행성 전체 대폭발
   _nuke(p, pl) {
@@ -917,27 +1076,42 @@ export class Game {
     for (let i = 0; i < 3; i++) this.particles.push({ type: 'ring', x: pl.x, y: pl.y, r: pl.R * 0.2, maxR: pl.R * (1.4 + i * 0.4), rk: 0.08 + i * 0.02, lw: 18, life: 40, max: 40, color: i % 2 ? '#FFFFFF' : '#FFB000' });
     sfx('boss_hit', { vol: 1 });
   }
-  // ☄️ 운석 소환: 닿은 자리로 폭탄 운석 3개
+  // 🪂 아빠 낙하 부대: 닿은 자리 하늘에서 거대 아빠 셋이 떨어져 저마다 쿵!
   _meteorCall(p, pl) {
     const tx = p.x, ty = p.y;
     for (let i = 0; i < 3; i++) {
-      this._later(350 + i * 260, () => {
+      this._later(350 + i * 300, () => {
         if (pl.gone) return;
         const x = tx + rand(-420, 420), y = ty - 1300 - rand(0, 300);
-        const b = this._makeProjectile(x, y, p.stats, { x: (tx - x) / 40, y: 30 }, p);
-        Object.assign(b, { gold: true, home: { tx: tx + rand(-60, 60), ty, speed: 40, turn: 0.2, acc: 1.5 }, ghostWalls: true, bomb: 2, coreK: 0.6, fx: {}, skillLeft: 0, boostUntil: this.time + 6000 });
-        b.r = b.r0 = p.stats.r * 1.2; b.grow = 1;
+        const b = this._makeProjectile(x, y, p.stats, { x: (tx - x) / 40, y: 30 }); // 조각이 아닌 '아빠' 그대로 — 닿으면 쿵 스킬
+        Object.assign(b, { gold: true, home: { tx: tx + rand(-80, 80), ty, speed: 40, turn: 0.2, acc: 1.5 }, ghostWalls: true, coreK: 0.6, fx: {}, shieldLeft: 0, skillLeft: 1, boostUntil: this.time + 6000 });
+        b.grow = 1.6; b.r = b.r0 * b.grow; b.dir = b.vx < 0 ? -1 : 1;
+        this._text(x, y + 120, '아빠 출동!', '#FFC34A', 24);
         sfx('whoosh', { vol: 0.7, rate: 0.7 });
       });
     }
-    this._text(tx, ty - 120, '☄️ 운석 소환!', '#FFB000', 30);
-    this._busyUntil = Math.max(this._busyUntil, this.time + 350 + 3 * 260 + 1500);
+    this._text(tx, ty - 120, '🪂 아빠 낙하 부대!', '#FFB000', 30);
+    this._busyUntil = Math.max(this._busyUntil, this.time + 350 + 3 * 300 + 1600);
   }
   // 🌀 블랙홀: 닿은 자리에서 2초 동안 갈아 버린다
   _blackHole(p, pl) {
     const x = p.x, y = p.y, atk = this._power(p), core = CORE_HIT * 0.065 * this._corePower(p);
     p.holdUntil = this.time + 2300;
-    this._text(x, y - 120, '🌀 블랙홀!', '#C58BFF', 34, 90);
+    this._text(x, y - 120, '🌀 엄마의 대청소!', '#C58BFF', 34, 90);
+    // 행성의 외계인을 회오리 속으로 쏙쏙 (휩쓸려 날아가는 연출을 거꾸로 — 회오리 쪽으로 감속하며 도착)
+    let n = 0;
+    for (const e of this.enemies) {
+      if (e.dead || (e.pl || this.planet) !== pl) continue;
+      if (e.game.type === 'boss') { this._damageEnemy(e, e.game.maxHp * 0.4, e.position, false); continue; }
+      const dx = x - e.position.x, dy = y - e.position.y, d = len(dx, dy) || 1, s0 = d / 40;
+      this._later(n++ * 70, () => {
+        if (e.dead) return;
+        e.flung = { vx: (dx / d) * s0, vy: (dy / d) * s0, vr: 0.12, born: this.time, delay: 0, s0, ux: dx / d, uy: dy / d };
+        e.game.hitFlash = 1;
+        this._killEnemy(e, true);
+        sfx('whoosh', { vol: 0.4, rate: 1.5 });
+      });
+    }
     for (let k = 0; k < 18; k++) {
       this._later(k * 120, () => {
         if (pl.gone) return;
@@ -973,7 +1147,7 @@ export class Game {
         break;
       }
       case 'coco': { // 부채꼴 분열 — 행성 쪽으로 펼쳐진다
-        const n = 3 + mods.cocoSplit + (p.ult === 'coco_heart' ? 2 : p.ult === 'coco_firework' ? 1 : 0);
+        const n = p.child ? 3 : 3 + mods.cocoSplit + (p.ult === 'coco_heart' ? 2 : p.ult === 'coco_firework' ? 1 : 0); // 대증식 2·3단은 3갈래씩
         const kids = [];
         let tx = ux, ty = uy;
         if (pl) { const dx = pl.x - p.x, dy = pl.y - p.y, d = len(dx, dy) || 1; tx = ux * 0.5 + (dx / d) * 0.5; ty = uy * 0.5 + (dy / d) * 0.5; }
@@ -995,7 +1169,8 @@ export class Game {
         const R = 150 * (1 + mods.papaBlast) * (1 + (st.skillMult - 1) * 0.3) * Math.sqrt(p.grow) * bk;
         this._blast(p.x, p.y, R, 120 * st.skillMult * this._power(p) * (bk > 1 ? 1.8 : 1), p, '#FF9A3D', true, CORE_PAPA * st.skillMult * this._corePower(p) * (bk > 1 ? 2.5 : 1));
         if (bk > 1) { this._flash = Math.max(this._flash, 0.8); this._shake = 30; this._text(p.x, p.y - 120, '메가톤 쿵!!', '#FFD34A', 44, 90); }
-        if (p.ult === 'papa_quake') this._quake(p, R);
+        if (p.ult === 'papa_quake') this._splitEarth(p);
+        if (p.ult === 'papa_mega') this._buttSlam(p);
         p.vx *= 0.5; p.vy *= 0.5;
         this._hitstop = Math.max(this._hitstop, 5);
         this._text(p.x, p.y - 50, '쿵!', '#FF7A2E', 34);
@@ -1034,6 +1209,7 @@ export class Game {
         if (t - p.embedded >= 320 && !(p.holdUntil > t)) this._detonate(p);
         continue;
       }
+      if (p.frozenUntil > t) continue; // 💨 전광석화: 순간이동하는 동안엔 제자리
       const dashing = p.dashUntil > t, boosting = p.boostUntil > t;
       // 중력: 아래로 약하게 + 행성이 끌어당김 (유도 필살기는 중력 무시하고 목표로)
       if (p.home) this._steer(p);
@@ -1107,6 +1283,7 @@ export class Game {
       let dmg = sp * 2.6 * this._power(p) * (dash ? 1.8 : 1) * (p.tank ? 3 : 1);
       if (p.crit) dmg *= p.stats.critMult;
       const killed = this._damageEnemy(e, dmg, { x: (p.x + e.position.x) / 2, y: (p.y + e.position.y) / 2 }, p.crit);
+      if (p.tank && !killed && !e.orbit && e.game.type !== 'boss') { this._flingEnemy(e, p.x - p.vx * 3, p.y - p.vy * 3, 24); this._text(e.position.x, e.position.y - 40, '퍽!', '#FFD34A', 26); continue; } // 🛡️ 불도저: 남은 외계인도 들이받아 날린다
       if (killed) { if (!p.tank && !p.home) { p.vx *= 0.92; p.vy *= 0.92; } continue; }
       if (p.tank || p.home) continue; // 불도저 · 유도탄은 막히지 않고 밀고 간다
       if (e.orbit && !dash && p.grow < 1.6) {
@@ -1149,9 +1326,30 @@ export class Game {
       this._text(p.x, p.y - 50, 'CRITICAL!', '#FF4A4A', 26); sfx('crit', { pan: this._pan(p.x) });
     }
     if (p.stats.shockwave > 0) this._blast(p.x, p.y, 70 + 20 * (p.stats.shockwave - 1), 30 * p.stats.shockwave * p.stats.atk, p, '#FFFFFF', false, 12 * p.stats.shockwave * p.stats.atk);
-    if (p.chain) this._chainLightning(p);
-    if (p.fire) { // 🎆 별빛 폭죽
-      this._blast(p.x, p.y, 120, 80 * this._power(p), p, '#FF8FE0', false, CORE_HIT * 0.25 * this._corePower(p));
+    if (p.heartPop) { // 🌈 코코 소나기: 하트 폭발
+      this._blast(p.x, p.y, 95, 60 * this._power(p), p, '#FF8FB1', false, CORE_HIT * 0.12 * this._corePower(p));
+      this._text(p.x, p.y - 40, '💗', '#FF8FB1', 26, 30);
+    }
+    if (p.heartQuake) { // 🎀 왕코코: 거대 하트 충격파
+      p.heartQuake = false;
+      this._blast(p.x, p.y, p.r * 4.5, 120 * this._power(p), p, '#FF8FB1', true, CORE_HIT * 0.5 * this._corePower(p));
+      this._text(p.x, p.y - p.r * 2, '💗 하트 쇼크!!', '#FF8FB1', 40, 90);
+      this._flash = Math.max(this._flash, 0.5); this._shake = Math.max(this._shake, 26);
+    }
+    if (p.fire) { // 🎆 별빛 대폭죽: 닿으면 펑 → 별 조각 5개가 튀어 나가 한 번 더 펑
+      this._blast(p.x, p.y, p.fire2 ? 85 : 130, (p.fire2 ? 50 : 85) * this._power(p), p, '#FF8FE0', false, CORE_HIT * (p.fire2 ? 0.08 : 0.25) * this._corePower(p));
+      if (!p.fire2) {
+        const pl = this._aimPl(p) || this.alivePlanets[0], x0 = p.x, y0 = p.y, st = p.stats, par = p;
+        const out = pl ? Math.atan2(y0 - pl.y, x0 - pl.x) : -Math.PI / 2;
+        this._later(30, () => {
+          for (let k = 0; k < 5; k++) {
+            const a = out + (k / 4 - 0.5) * 2, s2 = rand(8, 11);
+            const q = this._makeProjectile(x0 + Math.cos(a) * 30, y0 + Math.sin(a) * 30, st, { x: Math.cos(a) * s2, y: Math.sin(a) * s2 }, par);
+            Object.assign(q, { gold: true, fire: true, fire2: true, rainbow: k * 3 + 10, fx: {}, skillLeft: 0, coreK: 0.3 });
+            q.r0 *= 0.55; q.grow = 1; q.r = q.r0;
+          }
+        });
+      }
       for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU, s2 = rand(5, 10); this.particles.push({ type: 'img', img: `sparkle_${i % 2}`, add: true, x: p.x, y: p.y, vx: Math.cos(a) * s2, vy: Math.sin(a) * s2, size: rand(18, 30), life: 30, max: 30, drag: 0.92 }); }
       sfx('firework', { vol: 0.5, rate: rand(1, 1.3), pan: this._pan(p.x) });
     }
@@ -1213,6 +1411,7 @@ export class Game {
     let dmg = CORE_DIRECT * this._corePower(p) * (p.coreK || 1);
     if (p.crit) dmg *= p.stats.critMult;
     this._text(p.x, p.y - 40, '핵 명중!', '#FF5A5A', 30);
+    if (p.railPts) this._railBurst(p);
     if (p.ult === 'papa_nuke' && !p.nuked) { p.nuked = true; this._nuke(p, pl); if (pl.gone) { p.dead = true; return; } }
     sfx('boss_hit', { vol: 0.9, pan: this._pan(p.x) });
     this._hitstop = Math.max(this._hitstop, 6);
@@ -1275,7 +1474,10 @@ export class Game {
       // 🫧 비눗방울 방패: 방어막·방벽에 퐁 튕겨 나온다
       p.shieldLeft--;
       reflect(p, c, BUBBLE_E);
-      if (p.shieldBoost) { p.vx *= 1.25; p.vy *= 1.25; p.starPow += 0.2; p.coreK = (p.coreK || 1) + 0.25; this._text(p.x, p.y - 90, '엄마 파워 UP!', '#FFD34A', 24); }
+      if (p.shieldBoost) {
+        p.vx *= 1.25; p.vy *= 1.25; p.starPow += 0.2; p.coreK = (p.coreK || 1) + 0.25; this._text(p.x, p.y - 90, '엄마 파워 UP!', '#FFD34A', 24);
+        this._blast(p.x, p.y, 180, 90 * this._power(p), p, '#BDF2FF', true, 0); // 🫧 튕길 때마다 충격파
+      }
       w.hitAt = t;
       this._text(p.x, p.y - 50, '🫧 퐁!', '#BDF2FF', 24);
       this.particles.push({ type: 'ring', x: p.x, y: p.y, r: p.r * 1.5, maxR: p.r * 3.2, rk: 0.25, lw: 6, life: 14, max: 14, color: '#BDF2FF' });
@@ -1498,6 +1700,7 @@ export class Game {
     let r0 = st.r, sh = shield, onS = onStep;
     if (ug === 'papa_tank') { r0 = st.r * 1.8; uo.breakWalls = ['shield', 'wall']; }
     else if (ug === 'coco_giant') { r0 = st.r * 2.6; uo.breakWalls = ['wall']; }
+    else if (ug === 'papa_mega') r0 = st.r * 2.2;
     else if (ug === 'mama_shield') sh = 3;
     else if (ug === 'lobi_rail' || ug === 'papa_nuke') {
       const tp = this._aimPl({ x: this.stage.sling.x, y: this.stage.sling.y, vx: v.vx, vy: v.vy }) || this.planet;
@@ -2014,7 +2217,7 @@ export class Game {
       ctx.restore();
     }
     // 자석 범위
-    if (p.magnetUntil > t && !p.ultMag) {
+    if (p.magnetUntil > t) {
       const R = this._magnetR(p), left = (p.magnetUntil - t) / 4000;
       ctx.save();
       ctx.globalAlpha = 0.25 + 0.35 * Math.min(1, left * 3);

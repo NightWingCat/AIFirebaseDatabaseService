@@ -11,7 +11,7 @@ import { mergeDifficulty, stageParams } from './difficulty.js';
 import { mulberry32, hash32, randomSeed } from './rng.js';
 import {
   CHARACTERS, CHAR, SKIN, skinsOf, GRADE, CARDS, CARD, freshMods, applyCard, charMods, ACHIEVEMENTS, ACH, chapterInfo, skinStats, skinFxLines, enhanceCost, MAX_SKIN_LEVEL, SKINS, GACHA_COST, GRADES, PICKUP_RATES, DUP_REFUND,
-  ACH_MEDAL, ALIEN_LOOKS, GOLDS, GOLD, ULT_MAX,
+  ACH_MEDAL, ALIEN_LOOKS, GOLDS, GOLD, GOLD_RENAMED, ULT_MAX,
 } from './data.js';
 import {
   watchDifficulty, loadPlayer, settleRun, gacha, buySkin, enhanceSkin, equipSkin, fetchRankings, fetchMyRank, todayPickup, msToReset, createSlackLinkCode, shareToSlack, skinCount,
@@ -276,7 +276,11 @@ function newRun(seed, practice) {
 function restoreRun(d) {
   const r = newRun(d.seed, false);
   for (const k of ['stage', 'score', 'kills', 'gold', 'ult', 'stars', 'bossKills', 'bestMultiKill', 'lastShotClears', 'startedAt', 'syncedKills', 'prevBestStage']) if (d[k] != null) r[k] = d[k];
-  r.golds = (d.golds || []).filter((id) => GOLD[id]);
+  { // 예전 골드카드는 바뀐 카드로, 캐릭터마다 1장만 (나중에 받은 것)
+    const by = {};
+    for (const id0 of d.golds || []) { const id = GOLD_RENAMED[id0] || id0; if (GOLD[id]) by[GOLD[id].char] = id; }
+    r.golds = Object.values(by);
+  }
   for (const e of d.cards || []) {
     const [id, ch] = e.split('@');
     if (!CARD[id]) continue;
@@ -427,16 +431,27 @@ function showCards(bonus, gold, res) {
       const job = { cv: b.querySelector('canvas'), gold: true, icon: c.icon, look: SKIN[pl.equipped[ch.id]] || SKIN[`${ch.id}_normal`] };
       b._art = job;
       cardArt(job);
-      b.onclick = () => {
-        if (!box.classList.contains('show') || picked?.done) return;
+      const cur = (run.golds || []).find((id) => GOLD[id].char === ch.id);
+      if (cur) { // 이미 장착 중인 골드카드가 있으면 카드에 표시
+        const tag = document.createElement('span'); tag.className = 'g-swap';
+        tag.textContent = `교체: ${GOLD[cur].icon} ${GOLD[cur].name}`;
+        b.append(tag);
+      }
+      const pick = () => {
         sfx('card'); sfx('star', { vol: 0.6, rate: 0.8 });
-        picked = { c, char, el: b };
+        picked = { c, char, el: b, swap: cur || null };
         for (const x of box.children) x.classList.toggle('picked', x === b);
         previewParty(c, char);
         box.classList.add('has-pick');
         const btn = $('card-confirm');
         btn.disabled = false;
-        btn.textContent = `최종 선택 — ✨ ${b.querySelector('b').textContent}`;
+        btn.textContent = cur ? `최종 선택 — ✨ ${ch.name} 필살기 교체: ${GOLD[cur].icon} → ${c.icon} ${c.name}` : `최종 선택 — ✨ ${b.querySelector('b').textContent}`;
+      };
+      b.onclick = () => {
+        if (!box.classList.contains('show') || picked?.done) return;
+        if (picked?.el === b) return;
+        if (cur) askGoldSwap(ch, GOLD[cur], c).then((ok) => { if (ok && !picked?.done) pick(); });
+        else pick();
       };
       box.append(b);
       return;
@@ -480,6 +495,7 @@ function showCards(bonus, gold, res) {
     btn.disabled = true;
     if (picked.c.gold) {
       if (!run.golds.length) run.ult = ULT_MAX; // 첫 골드카드는 게이지를 가득 채워 준다 — 바로 써 볼 수 있게
+      run.golds = run.golds.filter((id) => GOLD[id].char !== picked.c.char); // 캐릭터마다 1장 — 있던 건 교체
       run.golds.push(picked.c.id);
     } else {
       applyCard(run.mods, picked.c.id, picked.char);
@@ -589,7 +605,6 @@ function renderParty(picks) {
         <div><b>${c.name}</b><span class="pf-n">카드 ${counts[i]}장</span>${g ? `<span class="pf-g" style="--gc:${g.color}">${g.name}</span>` : ''}</div>
         ${offered.has(c.id) ? '<span class="pf-tag offer">이번 후보</span>' : ''}${uneven && counts[i] === lo ? '<span class="pf-tag low">카드 부족</span>' : ''}
       </div>
-      ${(run.golds || []).filter((id) => GOLD[id].char === c.id).map((id) => `<span class="pf-gold" title="${GOLD[id].desc}">${GOLD[id].icon} ${GOLD[id].name}</span>`).join('')}
       <div class="pf-icons">${cards.length ? cards.map(([id, k]) => `<span class="pf-ic ${CARD[id]?.group || ''}" title="${CARD[id]?.name || id}">${cardIcon(id)}${k > 1 ? `<i>×${k}</i>` : ''}</span>`).join('') : ''}</div>
       <ul class="pf-stats">${stats.length ? stats.map((s) => `<li data-k="${s.k}"><span>${s.label}</span><b>${statTxt(s)}</b></li>`).join('') : '<li class="none">아직 받은 카드가 없어요</li>'}</ul>
       <div class="pf-preview"></div>`;
@@ -598,11 +613,63 @@ function renderParty(picks) {
     const paint = () => { const x = cv.getContext('2d'); x.clearRect(0, 0, 80, 80); drawCocobiFit(x, sk || SKIN[`${c.id}_normal`], 80, 80, { time: 400 }); };
     paint(); setTimeout(paint, 300);
   });
+  // 맨 아래: 골드카드(필살기) 영역 — 캐릭터마다 1칸
+  const gbox = document.createElement('div');
+  gbox.className = 'pf-golds';
+  gbox.innerHTML = `<div class="pf-gh"><b>✨ 골드카드 · 필살기</b><span>캐릭터마다 1장만 장착 — 새로 받으면 바꿀지 물어봐요</span></div><div class="pf-gslots"></div>`;
+  const slots = gbox.querySelector('.pf-gslots');
+  for (const c of CHARACTERS) {
+    const id = (run.golds || []).find((g) => GOLD[g].char === c.id), g = id && GOLD[id];
+    const el = document.createElement('div');
+    el.className = `pf-gslot${g ? ' on' : ''}`;
+    el.dataset.id = c.id;
+    el.style.setProperty('--cc', c.color);
+    el.innerHTML = g
+      ? `<span class="gs-ic">${g.icon}</span><div><small>${c.name}</small><b>${g.name}</b><p>${g.desc}</p></div>`
+      : `<span class="gs-ic empty">＋</span><div><small>${c.name}</small><b class="empty">비어 있음</b></div>`;
+    el.insertAdjacentHTML('beforeend', '<div class="gs-new"></div>');
+    slots.append(el);
+  }
+  box.append(gbox);
   partyCtx = { byChar };
+}
+// 골드카드 교체 확인 — 이미 장착한 캐릭터의 골드카드를 고르면
+function askGoldSwap(ch, old, neu) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'gswap';
+    wrap.style.setProperty('--cc', ch.color);
+    wrap.innerHTML = `<div class="gswap-box" role="dialog" aria-modal="true">
+      <div class="gw-eye">✨ 골드카드 교체</div>
+      <h3>${ch.name}는 이미 필살기를 장착하고 있어요</h3>
+      <p class="gw-sub">골드카드는 캐릭터마다 1장만! 바꾸면 지금 카드는 사라져요.</p>
+      <div class="gw-row">
+        <div class="gw-card old"><span class="ic">${old.icon}</span><small>지금</small><b>${old.name}</b><p>${old.desc}</p></div>
+        <div class="gw-arrow">➜</div>
+        <div class="gw-card new"><span class="ic">${neu.icon}</span><small>새 카드</small><b>${neu.name}</b><p>${neu.desc}</p></div>
+      </div>
+      <div class="gw-actions"><button type="button" class="ghost" data-k="0">그대로 둘래요</button><button type="button" class="primary" data-k="1">바꿀래요</button></div>
+    </div>`;
+    const done = (ok) => { wrap.remove(); document.removeEventListener('keydown', key, true); resolve(ok); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    wrap.addEventListener('click', (e) => {
+      const k = e.target.closest('button')?.dataset.k;
+      if (k != null) done(k === '1'); else if (e.target === wrap) done(false);
+    });
+    document.addEventListener('keydown', key, true);
+    document.body.append(wrap);
+    sfx('card', { vol: 0.6 });
+  });
 }
 // 카드를 고르면: 그 카드의 주인 칸에 "받으면 이렇게 바뀐다" 미리보기
 function previewParty(card, char) {
   const box = $('party');
+  for (const sl of box.querySelectorAll('.pf-gslot')) {
+    const hit = !!card.gold && sl.dataset.id === char;
+    sl.classList.toggle('target', hit);
+    const nw = sl.querySelector('.gs-new');
+    nw.innerHTML = hit ? `${sl.classList.contains('on') ? '<em>교체</em>' : '<em>장착</em>'} ➜ <b>${card.icon} ${card.name}</b>` : '';
+  }
   for (const col of box.querySelectorAll('.pf-col')) {
     const id = col.dataset.id, hit = card.global || id === char;
     col.classList.toggle('target', hit);
@@ -610,7 +677,7 @@ function previewParty(card, char) {
     pv.innerHTML = '';
     if (!hit) continue;
     if (card.global) { pv.innerHTML = `<b>선택하면</b> 모두 ${card.desc}`; continue; }
-    if (card.gold) { pv.innerHTML = `<b class="gold">✨ 골드카드</b> ${card.icon} ${card.name} — 게이지가 차면 골라서 1회 발동`; continue; }
+    if (card.gold) { pv.innerHTML = `<b class="gold">✨ 골드카드</b> ${card.icon} ${card.name} — 아래 필살기 칸에 장착`; continue; }
     const before = run.mods.per?.[id] || {};
     const m = structuredClone(run.mods);
     applyCard(m, card.id, id);
